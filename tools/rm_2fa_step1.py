@@ -19,7 +19,7 @@ import io
 import os
 import re
 
-ROOT = r"D:\dsh\xxwz"
+ROOT = r"D:\dsh\VLSH"
 
 
 def cut_func(src, name, keep_before=""):

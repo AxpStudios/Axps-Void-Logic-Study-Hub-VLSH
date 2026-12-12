@@ -1,13 +1,13 @@
 @echo off
 REM ============================================================
-REM  AnStudy launcher
+REM  VLSH launcher
 REM
 REM  Only job: find a Python interpreter, then hand off to launch.py.
 REM  Keep this file pure ASCII -- Chinese characters in a .bat can
 REM  turn into mojibake, or make cmd choke on quoted echo text.
 REM ============================================================
 chcp 65001 >nul
-title AnStudy - port 8921
+title VLSH - port 8921
 cd /d "%~dp0"
 
 set "PY="

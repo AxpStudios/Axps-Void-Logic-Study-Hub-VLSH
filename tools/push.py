@@ -100,7 +100,7 @@ def main():
     msg = " ".join(a for a in sys.argv[1:] if not a.startswith("--")).strip()
 
     print("=" * 56)
-    print("  AnStudy -> GitHub")
+    print("  VLSH -> GitHub")
     print("=" * 56)
     print()
 
@@ -164,7 +164,7 @@ def main():
     ok, out2 = push_with_retry()
     if ok:
         print("  ✓ 推送成功")
-        print("  https://github.com/AxpStudios/AnStudy")
+        print("  https://github.com/AxpStudios/Axps-Void-Logic-Study-Hub-VLSH")
         return 0
     print("  ✗ 推送失败:")
     print("  " + out2[:300])

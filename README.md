@@ -1,4 +1,4 @@
-# AnStudy
+# VLSH
 
 **English** | [简体中文](./README.zh-CN.md)
 
@@ -13,7 +13,7 @@ Currently in **Beta**.
 ## Layout
 
 ```
-xxwz/
+VLSH/
 ├── forum.html              frontend (single-file SPA)
 ├── manifest.json           PWA manifest
 ├── service-worker.js       PWA offline cache
@@ -183,7 +183,7 @@ Single process, six layers:
 | Support | `web_search.py`, `colorlog.py`, `launch.py` | Web search, colored logs, launcher |
 
 ```
-xxwz/
+VLSH/
 ├── forum.html          SPA (all views, styles, and client logic)
 ├── serve.py            HTTP server and routing
 ├── db.py               SQLite data layer
@@ -312,7 +312,7 @@ Most suites start or use a running server on `http://127.0.0.1:8921`. Point them
 
 [GNU AGPL-3.0](./LICENSE)
 
-AGPL rather than a permissive license on purpose: if you run a modified AnStudy as a public service, you have to publish your changes.
+AGPL rather than a permissive license on purpose: if you run a modified VLSH as a public service, you have to publish your changes.
 
 ---
 
@@ -326,7 +326,7 @@ AGPL rather than a permissive license on purpose: if you run a modified AnStudy 
 
 ### Liquid Glass
 
-AnStudy's "liquid glass" effect is **adapted from XG's implementation** in
+VLSH's "liquid glass" effect is **adapted from XG's implementation** in
 [Void-Craft-Launcher--VCL](https://github.com/XG-cyhilu/Void-Craft-Launcher--VCL),
 which is also released under [AGPL-3.0](./LICENSE).
 
@@ -341,7 +341,7 @@ Taken from the original:
 - **Separable Gaussian blur** — horizontal then vertical, seven taps
 - **Seven dither masks** with penalty scoring
 
-Changed in AnStudy:
+Changed in VLSH:
 
 - 17 tunable parameters reduced to 3 (blur strength, refraction strength,
   rim highlight)

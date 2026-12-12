@@ -195,7 +195,7 @@ def authorize_url(provider, fallback_base="", mode="login", uid=""):
 # ================================================================ HTTP
 def _get(url, headers=None, timeout=20):
     req = urllib.request.Request(url)
-    req.add_header("User-Agent", "AnStudy-OAuth/1.0")
+    req.add_header("User-Agent", "VLSH-OAuth/1.0")
     req.add_header("Accept", "application/json")
     for k, v in (headers or {}).items():
         req.add_header(k, v)
@@ -206,7 +206,7 @@ def _get(url, headers=None, timeout=20):
 def _post(url, data, headers=None, timeout=20):
     body = data.encode("utf-8") if isinstance(data, str) else data
     req = urllib.request.Request(url, data=body, method="POST")
-    req.add_header("User-Agent", "AnStudy-OAuth/1.0")
+    req.add_header("User-Agent", "VLSH-OAuth/1.0")
     req.add_header("Accept", "application/json")
     for k, v in (headers or {}).items():
         req.add_header(k, v)

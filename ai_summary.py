@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AnStudy - AI 文章总结（智谱 GLM 免费模型）
+VLSH - AI 文章总结（智谱 GLM 免费模型）
 
 不依赖第三方 SDK，只用标准库 urllib 直接调 HTTP 接口。
 API Key 从 <根>\\ai_config.json 读取，不写死在代码里。

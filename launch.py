@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-一键启动 AnStudy（端口固定 8921）
+一键启动 VLSH（端口固定 8921）
 
 这个文件只做「启动」这一件事，三个平台的启动脚本都指向它：
     .启动论坛.bat        Windows 双击
@@ -113,7 +113,7 @@ def port_busy():
 
 
 def is_ours():
-    """8921 上响应的确实是 AnStudy"""
+    """8921 上响应的确实是 VLSH"""
     try:
         with urllib.request.urlopen("http://%s:%d/api/site" % (HOST, PORT), timeout=2) as r:
             return b'"ok": true' in r.read()
@@ -125,7 +125,7 @@ def main():
     if port_busy():
         if is_ours():
             print()
-            print("  AnStudy is already running.")
+            print("  VLSH is already running.")
             print("  " + URL)
             print()
             time.sleep(1.0)
@@ -149,7 +149,7 @@ def main():
         return 1
 
     print()
-    print("  Starting AnStudy on port %d ..." % PORT)
+    print("  Starting VLSH on port %d ..." % PORT)
     print("  Local : " + URL)
     print("  Keep this window open; type  stop  + Enter to quit.")
     print()

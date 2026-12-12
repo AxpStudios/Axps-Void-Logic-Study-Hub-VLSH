@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-AnStudy - SQLite 数据访问层
+VLSH - SQLite 数据访问层
 
 所有读写都走这里。用 WAL 模式 + 读写分离连接池，写入不会阻塞读取。
 

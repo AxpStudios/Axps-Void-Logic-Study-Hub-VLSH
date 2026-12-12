@@ -2,7 +2,7 @@
 ================================================
 
 本目录下的代码属于第三方开源项目，各自遵循原有许可证。
-AnStudy 只是把它们本地打包，以便离线使用。
+VLSH 只是把它们本地打包，以便离线使用。
 
   vendor/katex/          KaTeX         MIT
   vendor/highlight/      highlight.js  11.11.1  BSD-3-Clause

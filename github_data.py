@@ -25,7 +25,7 @@ TTL = 6 * 3600
 # 用户名规则：GitHub 允许字母数字和单个连字符，1-39 位，不能以连字符开头结尾
 NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
 
-_UA = "AnStudy-forum/1.0 (+https://github.com/AxpStudios/AnStudy)"
+_UA = "VLSH-forum/1.0 (+https://github.com/AxpStudios/Axps-Void-Logic-Study-Hub-VLSH)"
 _lock = threading.Lock()
 
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>AnStudy · 学习论坛</title>
+<title>VLSH · 学习论坛</title>
 <!-- KaTeX：本地自托管，离线可用。defer 加载，不阻塞首屏 -->
 <link rel="stylesheet" href="/vendor/katex/katex.min.css" media="print" onload="this.media='all'">
 <script defer src="/liquid-glass.js"></script>
@@ -23,9 +23,9 @@
 <link rel="manifest" href="/manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="AnStudy">
+<meta name="apple-mobile-web-app-title" content="VLSH">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="application-name" content="AnStudy">
+<meta name="application-name" content="VLSH">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -33,9 +33,9 @@
 <div id="app">
   <header class="topbar">
     <div class="logo" id="logoHome">
-      <img class="mark" src="/assets/icon-logo.png" alt="AnStudy" width="34" height="34">
+      <img class="mark" src="/assets/icon-logo.png" alt="VLSH" width="34" height="34">
       <div>
-        <b>AnStudy</b>
+        <b>VLSH</b>
         <small>学习论坛 · 一起学点东西</small>
       </div>
     </div>
@@ -4235,11 +4235,14 @@ vague | adj. 模糊的"></textarea>
   // 别人也没法用链接直接打开某一页。
   // 导出一个 window 名字成本为零，换来可测试性和可深链。
   try {
-    window.AnStudy = window.AnStudy || {};
-    window.AnStudy.openInsights = openInsights;
-    window.AnStudy.loadInsights = loadInsights;
-    window.AnStudy.openLearning = openLearning;
-    window.AnStudy.show = show;
+    window.VLSH = window.VLSH || {};
+    window.VLSH.openInsights = openInsights;
+    window.VLSH.loadInsights = loadInsights;
+    window.VLSH.openLearning = openLearning;
+    window.VLSH.show = show;
+    // 兼容旧名：外部脚本和书签里可能还引用 window.AnStudy，留一个别名，
+    // 值指向同一对象，不额外占内存。确认没人用之后可以删掉这两行。
+    window.AnStudy = window.VLSH;
   } catch (e) {}
 
   // ---------------------------------------------------------------- 签到

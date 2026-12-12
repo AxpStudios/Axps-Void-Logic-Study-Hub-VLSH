@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-AnStudy - 账号层（自带一份，不依赖任何其它目录）
+VLSH - 账号层（自带一份，不依赖任何其它目录）
 
 和原来那套账号规则保持一致：
   - 用户名 2-16 位中文 / 字母 / 数字 / 下划线
@@ -9,7 +9,7 @@ AnStudy - 账号层（自带一份，不依赖任何其它目录）
   - 登录可以用 用户名 / 邮箱 / 手机号
   - 找回密码：SMTP 配好就发信，没配就返回重置码
 
-数据文件（<根> = xxwz 的父目录，现在是 D:\dsh）
+数据文件（<根> = VLSH 的父目录，现在是 D:\dsh）
 --------
     <根>\data\users.json     账号
     <根>\data\resets.json    密码重置码（30 分钟有效）
@@ -28,7 +28,7 @@ import string
 import threading
 import time
 
-# 数据根 = 本目录的上一级（xxwz 的父目录），整个项目可以整体搬盘
+# 数据根 = 本目录的上一级（VLSH 的父目录），整个项目可以整体搬盘
 DATA_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(DATA_ROOT, "data")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
@@ -780,7 +780,7 @@ def forgot(email):
         resets[uid] = {"code": code, "expires": time.time() + RESET_TTL, "tries": 0}
         _save(RESETS_FILE, resets)
 
-    sent, why = _send_mail(email, "AnStudy 密码重置码",
+    sent, why = _send_mail(email, "VLSH 密码重置码",
                            "你的重置码是 %s，30 分钟内有效。" % code)
     out = {"ok": True, "hint": hint}
     if not sent:

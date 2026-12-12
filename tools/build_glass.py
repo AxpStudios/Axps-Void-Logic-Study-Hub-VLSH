@@ -19,7 +19,7 @@ import os
 import re
 
 SRC = r"D:\.shots\liquid.html"
-ROOT = r"D:\dsh\xxwz"
+ROOT = r"D:\dsh\VLSH"
 
 demo = io.open(SRC, encoding="utf-8").read()
 js = re.search(r"<script[^>]*>([\s\S]*?)</script>", demo).group(1)

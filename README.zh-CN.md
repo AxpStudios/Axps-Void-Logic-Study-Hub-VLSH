@@ -1,4 +1,4 @@
-# AnStudy
+# VLSH
 
 [English](./README.md) | **简体中文**
 
@@ -13,7 +13,7 @@
 ## 目录结构
 
 ```
-xxwz/
+VLSH/
 ├── forum.html              前端（单文件 SPA）
 ├── manifest.json           PWA 清单
 ├── service-worker.js       PWA 离线缓存
@@ -184,7 +184,7 @@ python tests/selftest_markdown.py   # 单个套件
 | 支撑 | `web_search.py`、`colorlog.py`、`launch.py` | 联网搜索、彩色日志、启动器 |
 
 ```
-xxwz/
+VLSH/
 ├── forum.html          SPA（所有视图、样式和客户端逻辑）
 ├── serve.py            HTTP 服务与路由
 ├── db.py               SQLite 数据层
@@ -344,7 +344,7 @@ python cleanup_test_data.py --apply   :: 清理测试账号（默认只做 dry-r
 
 [GNU AGPL-3.0](./LICENSE)
 
-选 AGPL 而不是宽松许可证是有意的：如果你把修改版的 AnStudy 作为公开服务运行，你需要公开你的改动。
+选 AGPL 而不是宽松许可证是有意的：如果你把修改版的 VLSH 作为公开服务运行，你需要公开你的改动。
 
 ---
 
@@ -371,7 +371,7 @@ python cleanup_test_data.py --apply   :: 清理测试账号（默认只做 dry-r
 - **可分离高斯模糊** —— 横纵两趟，7 次采样
 - **七种抖动掩码**与惩罚评分
 
-AnStudy 里做的改动：
+VLSH 里做的改动：
 
 - 从 17 个可调参数裁到 3 个（模糊强度、折射强度、边缘高光）
 - 去掉拖动、缩放、背景选择等实验台交互

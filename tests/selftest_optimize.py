@@ -220,7 +220,7 @@ check("CSS 大括号平衡", CSS.count("{") == CSS.count("}"),
 # forum.html 里还留着一个 <style>（沙盒 iframe 用的），数量就成了 2。
 # 但真正要防的是「同一份样式被复制两遍」—— 那会让体积翻倍、
 # 规则互相覆盖。所以改成检查样式表头是否重复。
-_main_css_marker = "AnStudy 主样式表"
+_main_css_marker = "VLSH 主样式表"
 check("主样式表只有一个", HTML.count(_main_css_marker) == 1,
       HTML.count(_main_css_marker))
 # style.css 确实被引用了

@@ -27,8 +27,8 @@ import io
 import json
 import sys
 
-sys.path.insert(0, r"D:\dsh\xxwz")
-sys.path.insert(0, r"D:\dsh\xxwz\tools")
+sys.path.insert(0, r"D:\dsh\VLSH")
+sys.path.insert(0, r"D:\dsh\VLSH\tools")
 import accounts as acct
 import db
 import forum as fm

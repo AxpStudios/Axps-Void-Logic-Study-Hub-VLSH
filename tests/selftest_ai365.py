@@ -89,7 +89,7 @@ check("菜单有 AI365 工具", "AI365 工具" in HTML)
 check("对话标签叫 AI365", "<div class=\"tagline\">" in HTML and "AI365" in HTML)
 check("发言人名是 AI365", ": 'AI365';" in HTML)
 check("后端欢迎语用 AI365", "AI365" in TUTOR)
-check("后端提示词用 AI365", "AnStudy 学习论坛的 AI365" in TUTOR)
+check("后端提示词用 AI365", "VLSH 学习论坛的 AI365" in TUTOR)
 check("HTML 里没有旧名「AI 助手」", "AI 助手" not in HTML, HTML.count("AI 助手"))
 check("ai_tutor 里没有旧名", "AI 助手" not in TUTOR, TUTOR.count("AI 助手"))
 

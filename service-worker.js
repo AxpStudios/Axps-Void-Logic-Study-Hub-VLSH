@@ -1,5 +1,5 @@
 /* ============================================================
-   AnStudy Service Worker
+   VLSH Service Worker
    ------------------------------------------------------------
    目标：
      1. 静态资源缓存 —— 二次打开更快
@@ -37,7 +37,7 @@ const OFFLINE_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>AnStudy · 离线</title>
+<title>VLSH · 离线</title>
 <style>
   :root { color-scheme: light dark; }
   html, body { height: 100%; margin: 0; }
@@ -64,7 +64,7 @@ const OFFLINE_HTML = `<!DOCTYPE html>
   <div class="card">
     <div class="ico">📡</div>
     <h1>现在没有网络</h1>
-    <p>AnStudy 需要联网才能获取帖子。<br>网络恢复后点下面重试即可。</p>
+    <p>VLSH 需要联网才能获取帖子。<br>网络恢复后点下面重试即可。</p>
     <button onclick="location.reload()">重试</button>
     <small>已经打开过的页面可能还可以看</small>
   </div>

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-AnStudy - 彩色控制台日志
+VLSH - 彩色控制台日志
 
 配色规则（用户指定）：
     绿色  —— 正常结果：200 OK、PASS、Success

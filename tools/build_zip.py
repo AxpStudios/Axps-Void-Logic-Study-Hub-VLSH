@@ -10,13 +10,13 @@ _sys.path.insert(0, HERE)                              # colorlog / db / ...
 _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 # --- 引导结束 ---
 r"""
-打包 AnStudy.zip 用于发布
+打包 VLSH.zip 用于发布
 
 关键设计：
   1. **只打包仓库里跟踪的文件** —— 和 GitHub 上完全一致，
      不会混进 data/、uploads/、ai_config.json
 
-  2. **加一层 AnStudy/ 目录** —— 解压后是一个干净的文件夹，
+  2. **加一层 VLSH/ 目录** —— 解压后是一个干净的文件夹，
      不会散落一地
 
   3. **打包前再验一遍** —— 万一有人改了 .gitignore，
@@ -38,8 +38,8 @@ except Exception:
     pass
 
 ROOT = HERE
-OUT_DIR = r"D:\dsh"          # 和 xxwz 同级
-OUT_ZIP = os.path.join(OUT_DIR, "AnStudy.zip")
+OUT_DIR = r"D:\dsh"          # 和 VLSH 同级
+OUT_ZIP = os.path.join(OUT_DIR, "VLSH.zip")
 GIT = r"D:\Program Files\Git\cmd\git.exe"
 if not os.path.isfile(GIT):
     GIT = "git"
@@ -48,7 +48,7 @@ if not os.path.isfile(GIT):
 FORBIDDEN = ("data/", "uploads/", "ai_config.json", "admins.json",
              "admin_key.json", "__pycache__/", ".git/")
 
-HERE = """AnStudy - 首次运行说明
+HERE = """VLSH - 首次运行说明
 ================================================
 
 一、环境
@@ -75,7 +75,7 @@ HERE = """AnStudy - 首次运行说明
     AI 功能需要 API Key。不配也能用论坛，只是 AI 按钮会提示未配置。
 
     1. 复制 ai_config.example.json 到上一级目录，改名为 ai_config.json
-       即：项目目录放在 D:\\dsh\\xxwz，配置就放在 D:\\dsh\\ai_config.json
+       即：项目目录放在 D:\\dsh\\VLSH，配置就放在 D:\\dsh\\ai_config.json
     2. 填 api_key（智谱 GLM 的 Key，https://open.bigmodel.cn/ 免费申请）
     3. 或者用本地模型：装 Ollama，拉一个模型，
        把 default_provider 改成 "deepseek"
@@ -91,7 +91,7 @@ HERE = """AnStudy - 首次运行说明
     - AI 报 429：调用太频繁，等一分钟
 
 许可证：AGPL-3.0，见 LICENSE
-仓库：https://github.com/AxpStudios/AnStudy
+仓库：https://github.com/AxpStudios/Axps-Void-Logic-Study-Hub-VLSH
 """
 
 
@@ -125,17 +125,17 @@ def main():
             if not os.path.isfile(src):
                 print("  [跳过] 文件不存在: " + f)
                 continue
-            z.write(src, "AnStudy/" + f)
+            z.write(src, "VLSH/" + f)
             added += 1
             total_size += os.path.getsize(src)
 
         # 附一份说明
-        z.writestr("AnStudy/首次运行说明.txt", HERE)
+        z.writestr("VLSH/首次运行说明.txt", HERE)
 
     size = os.path.getsize(OUT_ZIP)
     print()
     print("=" * 56)
-    print("  AnStudy.zip")
+    print("  VLSH.zip")
     print("=" * 56)
     print("  文件数: %d" % added)
     print("  原始大小: %.2f MB" % (total_size / 1048576))
@@ -148,8 +148,8 @@ def main():
     print("  内容抽查：")
     with zipfile.ZipFile(OUT_ZIP) as z:
         names = z.namelist()
-        must = ["AnStudy/forum.html", "AnStudy/serve.py", "AnStudy/README.md",
-                "AnStudy/LICENSE", "AnStudy/.启动论坛.bat", "AnStudy/首次运行说明.txt"]
+        must = ["VLSH/forum.html", "VLSH/serve.py", "VLSH/README.md",
+                "VLSH/LICENSE", "VLSH/.启动论坛.bat", "VLSH/首次运行说明.txt"]
         for m in must:
             print("    %-40s %s" % (m, "✓" if m in names else "✗ 缺失"))
         # 确认没有敏感文件

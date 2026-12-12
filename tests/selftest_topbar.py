@@ -180,8 +180,8 @@ check("JS 花括号平衡", js.count("{") == js.count("}"),
 # READ_PAGE() 会把 style.css 前置拼进来，而 forum.html 正文里本来就有一个
 # <style>（buildSandboxDoc 给 iframe 用的），split("</head>") 又拿不到 head，
 # 于是一路数到 3。真正要防的是「同一份样式被复制两遍」。
-check("主样式表只有一个", HTML.count("AnStudy 主样式表") == 1,
-      HTML.count("AnStudy 主样式表"))
+check("主样式表只有一个", HTML.count("VLSH 主样式表") == 1,
+      HTML.count("VLSH 主样式表"))
 check("引用了 style.css", "/style.css" in HTML)
 
 print()

@@ -9,7 +9,7 @@ HERE = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, HERE)                              # colorlog / db / ...
 _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 # --- 引导结束 ---
-"""AnStudy - 接口回归（跑完自动清理测试数据）"""
+"""VLSH - 接口回归（跑完自动清理测试数据）"""
 import json
 import sys
 import urllib.error

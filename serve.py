@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-AnStudy - 学习论坛服务端
+VLSH - 学习论坛服务端
 
 账号系统沿用 <根>\data\users.json 统一账号库：
   - 登录：用户名 / 邮箱 / 手机号 + 密码
@@ -11,14 +11,14 @@ AnStudy - 学习论坛服务端
 目录
 ----
     <根>\
-      \xxwz\serve.py         ← 本文件
-      \xxwz\forum.html       前端
-      \xxwz\data\            帖子 / 留言
+      \VLSH\serve.py         ← 本文件
+      \VLSH\forum.html       前端
+      \VLSH\data\            帖子 / 留言
       \data\users.json       账号库（与其它 dsh 服务共用）
 
 用法
 ----
-    python <根>\xxwz\serve.py
+    python <根>\VLSH\serve.py
     端口固定 8921（frp 内网穿透指向这里，改端口会让外网访问失效）。
     端口被占用时直接报错退出，不会自动换端口。
     --port N 可临时改用别的端口（仅限本机调试，别对着 frp 用）。
@@ -3368,7 +3368,7 @@ def h_DELETE_api_replies(app, ctx):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    server_version = "AnStudy/2.0"
+    server_version = "VLSH/2.0"
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=WEB_DIR, **kw)
@@ -3668,7 +3668,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # 其余静态文件：gzip + ETag + 304
             #
             # 注意：这里**绝不能**把请求交回 super().do_GET()。
-            # WEB_DIR 就是 xxwz 目录本身，父类的 SimpleHTTPRequestHandler
+            # WEB_DIR 就是 VLSH 目录本身，父类的 SimpleHTTPRequestHandler
             # 会把 serve.py / accounts.py / db.py 原样吐出去（目录穿越 + 同目录）。
             # 所以白名单外的一律 404，自己收尾。
             rel = urllib.parse.unquote(path.lstrip("/"))
@@ -3722,7 +3722,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     }
 
     # 允许静态访问的扩展名白名单。
-    # 关键：WEB_DIR 就是 xxwz 目录本身，serve.py / accounts.py / db.py 都躺在里面，
+    # 关键：WEB_DIR 就是 VLSH 目录本身，serve.py / accounts.py / db.py 都躺在里面，
     # 只靠 realpath 校验拦不住 —— 它们**本来就在根目录下**。
     # 所以必须按扩展名白名单放行，.py 一律不给。
     # 注意：upload 里的图片/视频也走这条路径，媒体扩展必须在里面，
@@ -4125,7 +4125,7 @@ def main():
         print()
         print("  [ERROR] " + err)
         if "占用" in (err or ""):
-            print("          多半是已经有一个 AnStudy 在跑了。")
+            print("          多半是已经有一个 VLSH 在跑了。")
             if os.name == "nt":
                 print("          查一下： netstat -ano | findstr :%d" % FIXED_PORT)
             else:
@@ -4144,7 +4144,7 @@ def main():
     users = acct.load_users()
     print()
     print("  ============================================")
-    print("    AnStudy  学习论坛")
+    print("    VLSH  学习论坛")
     print("  ============================================")
     print("    Page    : " + os.path.join(WEB_DIR, HOME))
     print("    Data    : " + fm.DATA_DIR)

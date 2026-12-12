@@ -75,7 +75,7 @@ def check_port(port=8921):
                     "http://127.0.0.1:%d/api/site" % port, timeout=2) as r:
                 if b'"ok": true' in r.read():
                     print()
-                    print("  AnStudy 已经在运行了：")
+                    print("  VLSH 已经在运行了：")
                     print("  http://127.0.0.1:%d/forum.html" % port)
                     print()
                     return "already"
@@ -96,7 +96,7 @@ def check_port(port=8921):
 def main():
     print()
     print("  ============================================")
-    print("   AnStudy 启动器")
+    print("   VLSH 启动器")
     print("  ============================================")
     print("  系统    : %s" % platform.platform())
     print("  Python  : %s" % sys.version.split()[0])

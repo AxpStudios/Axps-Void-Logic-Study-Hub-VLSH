@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-AnStudy - AI 学习工具集
+VLSH - AI 学习工具集
 
 全部走 ai_summary.ask_msgs，和 AI 摘要共用同一套
   配置（ai_config.json）、限流、重试、多模型回退。

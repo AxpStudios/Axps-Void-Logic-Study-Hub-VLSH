@@ -235,7 +235,7 @@ def build_context(hits, budget=MAX_CONTEXT_CHARS):
 
 
 RAG_SYS = (
-    "你是 AnStudy 学习论坛的站内助手。用户会问一个问题，"
+    "你是 VLSH 学习论坛的站内助手。用户会问一个问题，"
     "下面给你从论坛里检索到的历史帖子作为参考资料。\n\n"
     "回答要求：\n"
     "1. **优先用资料里的内容回答**，不要凭空编造\n"

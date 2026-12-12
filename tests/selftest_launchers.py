@@ -118,7 +118,7 @@ for s in SCRIPTS:
     code_lines = [ln for ln in t.split("\n")
                   if not ln.strip().startswith(("#", "REM", "::", "'"))]
     code = "\n".join(code_lines)
-    hit = re.search(r"[A-Za-z]:\\\\Users\\\\|D:\\\\dsh\\\\xxwz", code)
+    hit = re.search(r"[A-Za-z]:\\\\Users\\\\|D:\\\\dsh\\\\VLSH", code)
     check("%s 没有硬编码路径" % s, hit is None, hit.group(0) if hit else "")
 
 # ============================================================ E. 都指向 launch.py

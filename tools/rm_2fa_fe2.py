@@ -12,7 +12,7 @@ r"""
 import io
 import re
 
-P = r"D:\dsh\xxwz\forum.html"
+P = r"D:\dsh\VLSH\forum.html"
 s = io.open(P, encoding="utf-8").read()
 lines = s.split("\n")
 

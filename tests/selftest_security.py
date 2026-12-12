@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 安全回归：源码泄漏 / 目录穿越 / 敏感文件
 
 背景（真实事故）：
-  WEB_DIR 就是 D:\\dsh\\xxwz 目录本身，serve.py、accounts.py、db.py、
+  WEB_DIR 就是 D:\\dsh\\VLSH 目录本身，serve.py、accounts.py、db.py、
   data/ 都在这一层。SimpleHTTPRequestHandler 会把这些原样发出去。
   通过 frp 暴露到公网时，任何人 GET /../serve.py 就能拿到全部服务端源码。
 
@@ -102,7 +102,7 @@ TRAVERSALS = [
     "/..%5cserve.py", "/....//serve.py", "/forum.html/../../serve.py",
     "/uploads/../serve.py", "/uploads/../../serve.py",
     "/../accounts.py", "/../db.py", "/../forum.py",
-    "/../xxwz/serve.py", "/./../serve.py", "//../serve.py",
+    "/../VLSH/serve.py", "/./../serve.py", "//../serve.py",
 ]
 leaked = []
 for p in TRAVERSALS:
@@ -120,7 +120,7 @@ SENSITIVE = [
     "/mail_config.json", "/../mail_config.json",
     "/data/resets.json", "/../data/resets.json",
     "/data/forum.db", "/../data/forum.db",
-    "/../xxwz/data/users.json",
+    "/../VLSH/data/users.json",
 ]
 leaked = []
 for p in SENSITIVE:
@@ -168,7 +168,7 @@ check("首页有 gzip", h.get("Content-Encoding") == "gzip", h.get("Content-Enco
 # gzip 之后要解压再比对
 import gzip as _gz
 plain_body = _gz.decompress(body) if h.get("Content-Encoding") == "gzip" else body
-check("首页内容正常", b"AnStudy" in plain_body, plain_body[:80])
+check("首页内容正常", b"VLSH" in plain_body, plain_body[:80])
 check("首页注入了词表", b"CONTENT_POLICY" in plain_body)
 st, h, body = raw("/")
 check("根路径可访问", st == 200, st)

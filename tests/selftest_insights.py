@@ -282,7 +282,7 @@ check("没有硬编码的分类表", "INS_CAT_NAMES" not in JS)
 check("环形图有总数保护", "if (!list.length)" in JS)
 
 # 导出到 window
-check("导出到 window.AnStudy", "window.AnStudy" in JS)
+check("导出到 window.VLSH", "window.VLSH" in JS)
 
 check("有 ins-kpis 样式", ".ins-kpis" in HTML)
 check("有 ins-bars 样式", ".ins-bars" in HTML)

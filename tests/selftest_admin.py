@@ -9,7 +9,7 @@ HERE = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, HERE)                              # colorlog / db / ...
 _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 # --- 引导结束 ---
-r"""AnStudy 后台回归：密钥门 + 角色 + 后台增删改（临时把 owner 换成测试账号，跑完还原）"""
+r"""VLSH 后台回归：密钥门 + 角色 + 后台增删改（临时把 owner 换成测试账号，跑完还原）"""
 import json
 import os
 import sys
@@ -18,7 +18,7 @@ import urllib.request
 import uuid
 
 BASE = os.environ.get("ASS_BASE", "http://127.0.0.1:8921")
-# admins.json 的位置由 accounts 决定（数据根是 xxwz 的父目录），
+# admins.json 的位置由 accounts 决定（数据根是 VLSH 的父目录），
 # 测试里不要再算一遍路径 —— 搬家一次就会错一次。
 ADMINS = None   # 下面 import accounts 之后再赋值
 FAILS = []
@@ -29,6 +29,32 @@ _cl.install()
 ADMINS = acct.ADMINS_FILE
 
 BACKUP = None
+
+# ---- 收尾兜底
+#
+# 这个套件用**固定手机号**（13176346004/5/6）注册三个账号。原来只在成功路径里
+# 走到 finally，而 finally 只还原 admins.json，账号一个都不删 —— 一旦中途挂掉，
+# 这三个号就永久占住了，下次再跑必然报「该手机号已注册」，从此再也过不了。
+# atexit 覆盖正常结束 / sys.exit / 未捕获异常 / Ctrl-C。
+import atexit as _atexit
+
+_TEST_NAMES = []
+
+
+def _purge_test_accounts():
+    try:
+        _u = acct.load_users()
+        _names = set(_TEST_NAMES)
+        _hit = [k for k, v in _u.items() if v.get("name") in _names]
+        if _hit:
+            for _k in _hit:
+                _u.pop(_k)
+            acct.save_users(_u)
+    except Exception:
+        pass
+
+
+_atexit.register(_purge_test_accounts)
 
 
 def call(method, path, body=None, token=None, admin=None):
@@ -66,6 +92,7 @@ def set_admins(obj):
 
 suffix = uuid.uuid4().hex[:8]
 OWNER = "ow_" + suffix
+_TEST_NAMES.extend([OWNER, "n_" + suffix, "d_" + suffix])
 PWD = "owner123456"
 
 try:
@@ -169,6 +196,8 @@ finally:
     if BACKUP is not None:
         with open(ADMINS, "w", encoding="utf-8") as f:
             f.write(BACKUP)
+    # 账号也一并清掉 —— 手机号是固定的，留着下次就跑不了了
+    _purge_test_accounts()
 
 print()
 print("FAILED: %d" % len(FAILS))

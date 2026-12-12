@@ -1,6 +1,6 @@
 {
-  "name": "AnStudy 学习论坛",
-  "short_name": "AnStudy",
+  "name": "VLSH 学习论坛",
+  "short_name": "VLSH",
   "description": "一起学点东西 —— 自带 AI 的自托管学习论坛",
   "lang": "zh-CN",
   "dir": "ltr",
@@ -44,7 +44,7 @@
       "purpose": "any"
     },
     {
-      "src": "/assets/icon-512.png",
+      "src": "/assets/icon-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

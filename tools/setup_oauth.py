@@ -99,7 +99,7 @@ def check_client(client_id, redirect_uri):
 
 def main():
     print()
-    print("  AnStudy · GitHub OAuth 配置向导")
+    print("  VLSH · GitHub OAuth 配置向导")
     print("  " + "-" * 46)
     print()
 

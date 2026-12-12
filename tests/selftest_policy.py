@@ -9,7 +9,7 @@ HERE = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, HERE)                              # colorlog / db / ...
 _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 # --- 引导结束 ---
-"""AnStudy - 内容策略回归：命中娱乐/游戏词必须被拒，学习内容必须放行"""
+"""VLSH - 内容策略回归：命中娱乐/游戏词必须被拒，学习内容必须放行"""
 import json
 import sys
 import urllib.error
