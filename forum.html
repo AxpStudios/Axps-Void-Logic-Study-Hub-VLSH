@@ -2920,14 +2920,19 @@ vague | adj. 模糊的"></textarea>
         let tags = '';
         if (p.default) tags += '<span class="ai-opt-tag">默认</span>';
         if (!p.available) {
-          tags += '<span class="ai-opt-tag warn">' +
-            (p.id === 'deepseek' ? '站长未配置' : '未配置') + '</span>';
+          // 三种不可用原因要分开说，别都甩一句「未配置」
+          const why = p.reason === 'paid' ? '需月租'
+            : p.reason === 'quota' ? '额度用完'
+            : p.reason === 'nokey' ? '站长未配置'
+            : '不可用';
+          tags += '<span class="ai-opt-tag warn">' + why + '</span>';
         } else {
           tags += '<span class="ai-opt-tag ok">可用</span>';
         }
         const modelTxt = p.model ? ('模型 ' + p.model) : '';
         return '<div class="ai-opt' + (on ? ' on' : '') + dis +
-          '" data-p="' + p.id + '">' +
+          '" data-p="' + p.id + '" data-reason="' + esc(p.reason || '') +
+          '" data-why="' + esc(p.reasonText || '') + '">' +
           '<div class="ai-opt-dot"></div>' +
           '<div class="ai-opt-main">' +
             '<div class="ai-opt-name">' + (AI_ICON[p.id] || '') + ' ' +
@@ -2942,9 +2947,19 @@ vague | adj. 模糊的"></textarea>
         el.onclick = async () => {
           const pid = el.dataset.p;
           if (el.classList.contains('disabled')) {
-            toast(pid === 'deepseek'
-              ? '本地 AI 没启动，先运行 ollama serve'
-              : '这个引擎还没配置，请联系站长', true);
+            // 按后端给的原因分别提示，别都甩一句「未配置」
+            const why = el.dataset.reason || '';
+            if (why === 'paid') {
+              toast('DeepSeek 是会员功能，开通月租后可用（见上方「会员」）', true);
+            } else if (why === 'quota') {
+              toast(el.dataset.why || '本期额度已用完，续费后恢复', true);
+            } else if (why === 'nokey' && pid === 'deepseek') {
+              toast('站长还没配置 DeepSeek，暂时只能用免费的 GLM', true);
+            } else if (why === 'nokey') {
+              toast('这个引擎还没配置，请联系站长', true);
+            } else {
+              toast('这个引擎当前不可用', true);
+            }
             return;
           }
           if (el.classList.contains('on')) return;
@@ -8139,7 +8154,7 @@ vague | adj. 模糊的"></textarea>
     $('btnGoProfile').onclick = openProfile;
     $('btnSubPay').onclick = openSubPay;
     $('btnPayClose').onclick = () => { $('subPayModal').hidden = true; };
-    // 每次进设置页都重新检测一次可用引擎（Ollama 可能刚启动）
+    // 每次进设置页都重新检测一次可用引擎（站长可能刚填了 DeepSeek key）
     const _origShowSettings = show;
     window.__settingsHook = true;
     $('btnLogout2').onclick = async () => {

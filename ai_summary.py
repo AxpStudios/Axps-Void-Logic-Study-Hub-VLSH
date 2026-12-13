@@ -100,6 +100,12 @@ def list_providers():
     """
     返回可用后端清单，给前端渲染选择器用。
     每项带 available 标记，前端可以据此灰掉不可用的选项。
+
+    reason 说明「为什么不可用」，前端据此给不同文案：
+      ""        —— 可用
+      "nokey"   —— 站长没填 key，谁都别想用
+      "paid"    —— 要月租，这个用户没开通
+      "quota"   —— 开通了，但本期额度用完了
     """
     cfg = load_config()
     glm_key = (cfg.get("api_key") or "").strip()
@@ -111,6 +117,7 @@ def list_providers():
             "name": "GLM 云端",
             "desc": "智谱 GLM-4-Flash，免费，需要联网",
             "available": bool(glm_key),
+            "reason": "" if glm_key else "nokey",
             "default": (cfg.get("default_provider") or "glm") == "glm",
             "model": (cfg.get("models") or ["glm-4-flash"])[0],
             "paid": False,
@@ -120,6 +127,7 @@ def list_providers():
             "name": "DeepSeek 云端",
             "desc": "DeepSeek-V4.1-Flash，更强，需月租",
             "available": bool(ds_key),
+            "reason": "" if ds_key else "nokey",
             "default": (cfg.get("default_provider") or "glm") == "deepseek",
             "model": cfg.get("ds_model") or "deepseek-flash",
             "paid": True,

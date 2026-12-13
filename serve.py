@@ -1157,6 +1157,26 @@ def h_GET_api_ai_status(app, ctx):
     if u:
         mine = ((u.get("settings") or {}).get("ai_provider") or "").strip()
     default = cfg.get("default_provider") or "glm"
+
+    # 给每个后端叠上「这个用户当前能不能用」的判断。
+    # 站长填了 key 不等于这个用户能用 —— DeepSeek 还要看月租和当日额度。
+    provs = ai.list_providers()
+    if u:
+        for p in provs:
+            if p.get("id") != "deepseek" or not p.get("available"):
+                continue
+            ok, why = billing.can_use_deepseek(u.get("id"))
+            if not ok:
+                p["available"] = False
+                p["reason"] = "quota" if billing.is_active(u.get("id")) else "paid"
+                p["reasonText"] = why
+    else:
+        # 没登录就别暴露付费档
+        for p in provs:
+            if p.get("id") == "deepseek" and p.get("available"):
+                p["available"] = False
+                p["reason"] = "paid"
+
     return app._ok(
         enabled=bool(cfg.get("enabled")),
         configured=ai.is_configured(mine or default),
@@ -1167,7 +1187,7 @@ def h_GET_api_ai_status(app, ctx):
         default_provider=default,
         my_provider=mine or default,
         inherited=not bool(mine),
-        providers=ai.list_providers(),
+        providers=provs,
     )
 
 @route("GET", "/api/me/ai-provider")
