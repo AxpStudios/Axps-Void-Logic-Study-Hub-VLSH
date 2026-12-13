@@ -5928,11 +5928,16 @@ vague | adj. 模糊的"></textarea>
   function paintSubscription(s) {
     state.sub = s;
     const paid = !!s.paid;
+    const owner = !!s.owner;
     const badge = $('subBadge');
-    badge.textContent = paid ? '已赞助' : '免费';
+    badge.textContent = owner ? '站长' : (paid ? '已赞助' : '免费');
     badge.classList.toggle('on', paid);
 
-    if (paid) {
+    if (owner) {
+      $('subTitle').textContent = '站长 · 无限制';
+      $('subDesc').textContent = '用的是你自己的 Key，DeepSeek 不限轮数、不限 token';
+      $('btnSubPay').textContent = '查看收款码';
+    } else if (paid) {
       const amt = Number(s.sponsor) || 0;
       $('subTitle').textContent = '已赞助 · 可用 DeepSeek';
       $('subDesc').textContent = '累计 ¥' + amt.toFixed(2) +
@@ -5949,23 +5954,27 @@ vague | adj. 模糊的"></textarea>
     const box = $('subUsage');
     if (paid) {
       box.style.display = '';
-      // 额度按天算，每天 5000 tokens
       const used = (s.today && s.today.total_tokens) || 0;
       const limit = s.quota || 5000;
-      const pct = Math.min(100, Math.round(used / limit * 100));
-      $('subUsageText').textContent =
-        fmtTokens(used) + ' / ' + fmtTokens(limit) + ' tokens';
+      const pct = owner ? 0 : Math.min(100, Math.round(used / limit * 100));
+      $('subUsageText').textContent = owner
+        ? '今日 ' + fmtTokens(used) + ' tokens（不限）'
+        : fmtTokens(used) + ' / ' + fmtTokens(limit) + ' tokens';
       const bar = $('subBar');
       bar.style.width = pct + '%';
       bar.classList.toggle('full', pct >= 100);
-      // 每天 30 轮对话，单独一行
       const cl = $('subChatLine');
       if (cl) {
         const turns = s.chat_turns || 0;
         const cap = s.chat_limit || 30;
-        cl.textContent = '今日对话 ' + turns + ' / ' + cap + ' 轮' +
-          (turns >= cap ? '（已用完，明天恢复）' : '');
-        cl.className = 'sub-usage-head' + (turns >= cap ? ' full' : '');
+        if (owner) {
+          cl.textContent = '今日对话 ' + turns + ' 轮（不限）';
+          cl.className = 'sub-usage-head';
+        } else {
+          cl.textContent = '今日对话 ' + turns + ' / ' + cap + ' 轮' +
+            (turns >= cap ? '（已用完，明天恢复）' : '');
+          cl.className = 'sub-usage-head' + (turns >= cap ? ' full' : '');
+        }
       }
     } else {
       box.style.display = 'none';

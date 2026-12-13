@@ -90,12 +90,35 @@ def get_sponsor(uid):
         return None
 
 
+def is_owner(uid):
+    """是不是站长（含在管理员名单里的人）。
+
+    站长的 Key 就是他自己掏的，没必要给自己设限：不限轮数、不限 token。
+    """
+    if not uid:
+        return False
+    try:
+        import accounts
+        users = accounts.load_users()
+        u = users.get(uid)
+        if not u:
+            return False
+        return bool(accounts.role_of(u.get("name") or ""))
+    except Exception:
+        return False
+
+
 def is_active(uid):
-    """这个用户能不能用 DeepSeek：赞助过（金额 > 0）就行，永久有效。
+    """这个用户能不能用 DeepSeek。
+
+    - 站长 / 管理员：永远可以（用的是自己的 Key）
+    - 其他人：赞助过（金额 > 0）就行，永久有效
 
     名字保留 is_active，因为 ai_summary / ai_tutor 的限流都调它，
     改名字要动好几处，没必要。
     """
+    if is_owner(uid):
+        return True
     sp = get_sponsor(uid)
     if not sp:
         return False
@@ -262,19 +285,23 @@ def usage_summary(uid):
     """给前端显示的一整包状态"""
     active = is_active(uid)
     today_u = usage_of(uid)
+    owner = is_owner(uid)
     return {
         "paid": active,
+        "owner": owner,
         "sponsor": sponsor_amount(uid),
         "today": today_u,
-        # 今天的 token 额度
+        # 今天的 token 额度（站长不限）
         "quota": DAILY_TOKEN_LIMIT,
         "remaining": max(0, DAILY_TOKEN_LIMIT - today_u["total_tokens"]),
-        "exhausted": active and today_u["total_tokens"] >= DAILY_TOKEN_LIMIT,
-        # 今天的对话轮数
+        "exhausted": active and not owner and
+                     today_u["total_tokens"] >= DAILY_TOKEN_LIMIT,
+        "unlimited": owner,
+        # 今天的对话轮数（站长不限）
         "chat_turns": chat_turns_today(uid),
         "chat_limit": DAILY_CHAT_LIMIT,
         "chat_remaining": chat_remaining(uid),
-        "chat_exhausted": active and is_chat_limit_hit(uid),
+        "chat_exhausted": active and not owner and is_chat_limit_hit(uid),
         "free_model": "glm-4-flash",
         "paid_model": "deepseek-flash",
         "free_rate_max": FREE_RATE_MAX,
@@ -284,11 +311,15 @@ def usage_summary(uid):
 
 # ---------------------------------------------------------------- 权限
 def can_use_deepseek(uid):
-    """能不能用 DeepSeek：赞助过，且今天的 5000 tokens 没用完。
+    """能不能用 DeepSeek：赞助过（或站长），且今天的 5000 tokens 没用完。
+
+    站长不受限：Key 是他自己的，给他设限没意义。
 
     注意：这里**不含**每日对话轮数限制 —— 那个只针对聊天，
     摘要/翻译/出题这些工具不该被「30 轮」卡住（见 can_chat_deepseek）。
     """
+    if is_owner(uid):
+        return True, ""
     if not is_active(uid):
         return False, "DeepSeek 需要先赞助，金额随意"
     if is_quota_exhausted(uid):
@@ -299,6 +330,8 @@ def can_use_deepseek(uid):
 
 def can_chat_deepseek(uid):
     """聊天专用的判断：在 can_use_deepseek 之上再加「今天 30 轮」。"""
+    if is_owner(uid):
+        return True, ""
     ok, why = can_use_deepseek(uid)
     if not ok:
         return False, why
