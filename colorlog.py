@@ -88,6 +88,7 @@ GREEN = "\033[32m"
 YELLOW = "\033[33m"
 RED = "\033[31m"
 WHITE = "\033[37m"
+MAGENTA = "\033[35m"      # 启动横幅用，配合 VLSH 的紫色 logo
 BOLD = "\033[1m"
 DIM = "\033[2m"
 

@@ -4142,10 +4142,14 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     users = acct.load_users()
+    # 横幅用紫色（配合 VLSH 的紫色 logo）。colorize 会在不支持 ANSI 的终端
+    # （重定向到文件、老的 Windows 控制台）自动退回纯文本，不会吐出转义码。
+    _purple = lambda s: cl.colorize(s, cl.BOLD + cl.MAGENTA)
+    _bar = "  ============================================"
     print()
-    print("  ============================================")
-    print("    VLSH  学习论坛")
-    print("  ============================================")
+    print(_purple(_bar))
+    print(_purple("    VLSH  学习论坛"))
+    print(_purple(_bar))
     print("    Page    : " + os.path.join(WEB_DIR, HOME))
     print("    Data    : " + fm.DATA_DIR)
     print("    Accounts: " + acct.USERS_FILE + "  (%d 个)" % len(users))
