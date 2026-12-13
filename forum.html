@@ -1269,6 +1269,23 @@ vague | adj. 模糊的"></textarea>
       <div id="bdGrid"><div class="empty">正在加载…</div></div>
     </div>
 
+    <!-- 打赏：完全自愿，不解锁任何功能 -->
+    <div class="glass panel reward-card" style="margin-top:16px;padding:16px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <b style="font-size:15px">请站长喝杯奶茶</b>
+        <div style="flex:1"></div>
+        <button class="btn btn-sm btn-ghost" id="btnRewardQr">看收款码</button>
+      </div>
+      <div class="reward-tip">
+        这个站是站长一个人在做，服务器和 API 都是自己掏的钱。
+        如果它帮到你了，可以自愿打赏一点，<b>多少都行，不打赏也完全不影响任何功能</b>。
+      </div>
+      <div class="reward-qr-wrap" id="rewardQrWrap" hidden>
+        <img id="rewardQr" src="/assets/reward-qr.png?v=1" alt="微信收款码" width="240" height="240">
+        <div class="reward-qr-note">微信扫一扫 · 金额随意</div>
+      </div>
+    </div>
+
 </section>
 
   <!-- 设置 -->
@@ -8082,6 +8099,12 @@ vague | adj. 模糊的"></textarea>
     // ---- 个人中心
     $('btnProfileBack').onclick = () => { loadStats(); loadList(); show('list'); };
     $('btnOpenSettings').onclick = openSettings;
+    // 打赏收款码：点一下展开，再点收起。默认不展开，别像在讨钱。
+    $('btnRewardQr').onclick = () => {
+      const w = $('rewardQrWrap');
+      w.hidden = !w.hidden;
+      $('btnRewardQr').textContent = w.hidden ? '看收款码' : '收起';
+    };
     $('btnPickAvatar').onclick = () => $('pfAvatarFile').click();
     $('pfAvatar').onclick = (e) => { if (e.target.id !== 'btnPickAvatar') $('pfAvatarFile').click(); };
     $('pfAvatarFile').onchange = (e) => {
