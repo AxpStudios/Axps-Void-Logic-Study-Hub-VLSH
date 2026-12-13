@@ -319,6 +319,28 @@ CREATE TABLE IF NOT EXISTS meta (
     k TEXT PRIMARY KEY,
     v TEXT
 );
+
+-- AI 用量：按「用户 + 日期」累计 token，每天一行。
+-- day 用本地日期 YYYY-MM-DD，跨天自然分开，第二天自动归零。
+CREATE TABLE IF NOT EXISTS ai_usage (
+    uid TEXT NOT NULL,
+    day TEXT NOT NULL,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    calls INTEGER NOT NULL DEFAULT 0,
+    last_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, day)
+);
+
+-- 月租：一人一行，expires_at 是到期时间（毫秒）。
+-- 过期了就当没开通，不需要定时任务去改状态。
+CREATE TABLE IF NOT EXISTS subscriptions (
+    uid TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

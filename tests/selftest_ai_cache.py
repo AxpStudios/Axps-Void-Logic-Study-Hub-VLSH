@@ -120,6 +120,22 @@ try:
     check("register", st == 200 and r.get("ok"), (st, r))
     tok = r.get("token")
 
+    # 这套测试要连续调好几次 AI（验证缓存失效的每个触发点），
+    # 免费档每分钟只有 3 次，会被限流打成 429。
+    # 给它开一个月租：既绕开频率限制，又顺带验证 billing 真的能放行。
+    try:
+        import billing
+        import accounts as _acct
+        _uid = None
+        for _k, _v in _acct.load_users().items():
+            if _v.get("name") == "aic_" + suffix:
+                _uid = _k
+                break
+        if _uid:
+            billing.grant(_uid, days=1, note="selftest_ai_cache")
+    except Exception as _e:
+        print("     [i] 开月租失败，可能被限流:", _e)
+
     st, r = call("POST", "/api/post", {
         "title": "HTTP 缓存测试 " + suffix,
         "body": "定积分换元之后，上下限绑定的变量也变了，所以必须一起改。",

@@ -82,12 +82,19 @@ WELCOME = (
 MAX_MSG_CHARS = 4000      # 单条消息上限
 MAX_HISTORY = 20          # 送给模型的最近轮数
 RATE_WINDOW = 60
-RATE_MAX = 8              # 每分钟最多问 8 次（比总结宽松，因为对话是连续追问）
+RATE_MAX = 3              # 免费档每分钟最多 3 次（站长定的统一标准）
 
 _rate = {}                # uid -> [timestamps]
 
 
 def rate_limited(uid):
+    # 月租用户不限频率（按 token 计量，另有每日上限兜着）
+    try:
+        import billing
+        if billing.is_active(uid):
+            return False, 0
+    except Exception:
+        pass
     now = time.time()
     arr = [t for t in _rate.get(uid, []) if now - t < RATE_WINDOW]
     if len(arr) >= RATE_MAX:

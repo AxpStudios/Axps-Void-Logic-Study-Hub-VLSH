@@ -85,6 +85,7 @@ import ai_tutor as tutor          # noqa: E402
 import ai_tools                   # noqa: E402
 import attachments as att         # noqa: E402
 import ai365                      # noqa: E402
+import billing                    # noqa: E402
 import github_data      # noqa: E402
 import mindmap          # noqa: E402
 import rag                        # noqa: E402
@@ -1181,6 +1182,80 @@ def h_GET_api_me_ai_provider(app, ctx):
     return app._ok(provider=mine or default,
                     inherited=not bool(mine),
                     providers=ai.list_providers())
+
+@route("GET", "/api/me/subscription")
+def h_GET_api_me_subscription(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    u = app._need_user()
+    if not u:
+        return None
+    # 注意：用户字典里的主键叫 id（不是 uid），见 _require_admin
+    return app._ok(**billing.usage_summary(u.get("id")))
+
+@route("POST", "/api/me/subscription/pay")
+def h_POST_api_me_subscription_pay(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    u = app._need_user()
+    if not u:
+        return None
+    # 目前是手动开通：这里只告诉用户怎么付，不发起任何支付
+    cfg = ai.load_config()
+    info = {
+        "price": billing.PRICE_YUAN,
+        "days": billing.DAYS_PER_PERIOD,
+        "method": "manual",
+        "tip": "扫码转账后在群里或私信告诉站长你的用户名，站长开通后即可使用。",
+    }
+    return app._ok(**info)
+
+@route("GET", "/api/admin/subscriptions")
+def h_GET_api_admin_subscriptions(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    a = app._require_admin()
+    if not a:
+        return None
+    return app._ok(items=billing.list_subscriptions(),
+                    price=billing.PRICE_YUAN,
+                    days=billing.DAYS_PER_PERIOD,
+                    daily_limit=billing.DAILY_TOKEN_LIMIT)
+
+@route("POST", "/api/admin/subscription")
+def h_POST_api_admin_subscription(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    a = app._require_admin()
+    if not a:
+        return None
+    name = (body.get("name") or "").strip()
+    if not name:
+        return app._err("要填用户名")
+    users = acct.load_users()
+    target = None
+    for uid, info in users.items():
+        if (info.get("name") or "").lower() == name.lower():
+            target = (uid, info)
+            break
+    if not target:
+        return app._err("没有这个用户")
+    uid, info = target
+
+    action = (body.get("action") or "grant").strip().lower()
+    if action == "revoke":
+        billing.revoke(uid)
+        return app._ok(uid=uid, name=info.get("name"),
+                        expires_at=0, paid=False)
+
+    try:
+        days = int(body.get("days") or billing.DAYS_PER_PERIOD)
+    except (TypeError, ValueError):
+        days = billing.DAYS_PER_PERIOD
+    days = max(1, min(days, 3650))
+    note = (body.get("note") or "").strip()
+    exp = billing.grant(uid, days=days, note=note,
+                        extend=bool(body.get("extend", True)))
+    print("   [billing] %s 开通 %s %d 天" % (a.get("name"), info.get("name"), days),
+          flush=True)
+    return app._ok(uid=uid, name=info.get("name"), expires_at=exp,
+                    paid=billing.is_active(uid))
 
 @route("GET", "/api/notifications")
 def h_GET_api_notifications(app, ctx):
@@ -2494,6 +2569,7 @@ def h_POST_api_chat_send(app, ctx):
     if not ok:
         # 失败了不落库，避免留下一问一空的残片
         return app._err(out or "AI 回复失败", 502)
+    app._ai_record(u, meta)
 
     mid = "m_" + secrets.token_hex(8)
     db_mod.insert_chat_message(mid, sid, "user", text)
@@ -3051,29 +3127,32 @@ def h_POST_api_admin_ai(app, ctx):
     dp = (body.get("default_provider") or "").strip().lower()
     if dp in ("glm", "deepseek"):
         cfg["default_provider"] = dp
-    for k in ("local_url", "local_model"):
+    # DeepSeek（月租档）的 key / 模型名 / 地址
+    for k in ("ds_api_key", "ds_model", "ds_base_url"):
         v = (body.get(k) or "").strip()
         if v:
             cfg[k] = v
-    if "local_fallback" in body:
-        cfg["local_fallback"] = bool(body["local_fallback"])
-    if "local_timeout" in body:
+    if body.get("clear_ds_key"):
+        cfg["ds_api_key"] = ""
+    if "ds_timeout" in body:
         try:
-            cfg["local_timeout"] = max(10, min(int(body["local_timeout"]), 600))
+            cfg["ds_timeout"] = max(10, min(int(body["ds_timeout"]), 600))
         except (TypeError, ValueError):
             pass
 
     ai.save_config(cfg)
-    print("   [ai] 站长更新了 AI 设置（key=%s, 默认后端=%s, 启用=%s）"
+    print("   [ai] 站长更新了 AI 设置（智谱 key=%s, DeepSeek key=%s, 默认后端=%s, 启用=%s）"
           % (ai.mask_key(cfg.get("api_key")) or "空",
+             ai.mask_key(cfg.get("ds_api_key")) or "空",
              cfg.get("default_provider"), cfg.get("enabled")), flush=True)
     return app._ok(configured=ai.is_configured(
                         (cfg.get("default_provider") or "glm")),
                     enabled=cfg.get("enabled"),
                     models=cfg.get("models"),
                     keyHint=ai.mask_key(cfg.get("api_key")),
+                    dsKeyHint=ai.mask_key(cfg.get("ds_api_key")),
+                    ds_model=cfg.get("ds_model"),
                     default_provider=cfg.get("default_provider"),
-                    local_model=cfg.get("local_model"),
                     providers=ai.list_providers())
 
 @route("POST", "/api/admin/ai/test")
@@ -3541,14 +3620,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _ai_provider(self, u):
         """
-        取这个用户选的 AI 后端。
+        取这个用户**实际能用**的 AI 后端。
 
-        优先级：用户偏好 > 全局默认。
-        用户没选过就返回空串，让 ai_summary 自己走 default_provider。
+        优先级：用户偏好 > 全局默认，然后过一遍月租权限：
+          - 选了 deepseek 但没有有效月租 → 退回免费的 glm
+          - 有月租但今天 30 万 tokens 用完了 → 也退回 glm（第二天自动恢复）
+
+        所有 AI 调用都走这里，所以权限判断只在这一个地方，
+        不用去改几十个调用点。
         """
         if not u:
             return ""
-        return ((u.get("settings") or {}).get("ai_provider") or "").strip()
+        want = ((u.get("settings") or {}).get("ai_provider") or "").strip()
+        want = want or (ai.load_config().get("default_provider") or "glm")
+        provider, _note = billing.pick_provider(u.get("id"), want)
+        return provider
 
     def _ai_ready(self, u):
         """
@@ -3559,8 +3645,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if ai.is_configured(provider):
             return True, ""
         if provider == "deepseek":
-            return False, ("本地 AI 不可用：Ollama 没启动，或者模型没装。可以先切到「GLM 云端」继续用。")
+            return False, ("站长还没有配置 DeepSeek 的 Key。可以先切到免费的「GLM 云端」继续用。")
         return False, "还没有配置智谱 API Key，请站长在后台「AI 设置」里填写"
+
+    def _ai_record(self, u, meta):
+        """把这次调用消耗的 token 记到当天账上。
+
+        没有 usage 字段（比如从缓存返回）就只记一次调用次数，
+        绝不因为记账失败影响正常返回。
+        """
+        if not u:
+            return
+        try:
+            p, c = billing.extract_usage(meta)
+            billing.add_usage(u.get("id"), p, c, 1)
+        except Exception:
+            pass
 
     def _site_base(self):
         """

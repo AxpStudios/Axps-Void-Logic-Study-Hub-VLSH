@@ -35,11 +35,14 @@ check("config file exists", os.path.isfile(ai.AI_CONFIG_FILE), ai.AI_CONFIG_FILE
 
 # 2. 未配置 Key 时明确报错
 saved = cfg.get("api_key")
+saved_ds = cfg.get("ds_api_key")
 try:
+    # 两个后端的 key 都要清掉，否则另一个还能用，就不会报「没配 key」
     cfg["api_key"] = ""
+    cfg["ds_api_key"] = ""
     ai.save_config(cfg)
     ok, msg, _ = ai.summarize("t", "b")
-    check("no key -> clear error", (not ok) and ("API Key" in msg), msg)
+    check("no key -> clear error", (not ok) and ("API Key" in msg or "Key" in msg), msg)
 
     # 3. key 脱敏
     check("mask short", ai.mask_key("") == "", ai.mask_key(""))
@@ -77,6 +80,8 @@ finally:
     # 正确做法：用开头存下的 saved（原 Key）写回去。
     cfg = ai.load_config()
     cfg["api_key"] = saved or ""
+    if saved_ds is not None:
+        cfg["ds_api_key"] = saved_ds
     cfg["models"] = ["glm-4-flash", "glm-4.5-flash"]
     ai.save_config(cfg)
     print("\n[已还原 ai_config.json，Key %s]" %

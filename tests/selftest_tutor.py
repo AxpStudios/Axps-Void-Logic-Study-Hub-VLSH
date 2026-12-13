@@ -133,6 +133,18 @@ if not r.get("ok"):
 tok = r.get("token")
 check("注册/登录", bool(tok), r)
 
+# 这套测试要连续发多轮对话，免费档每分钟只有 3 次会被打成 429。
+# 开一个月租绕开频率限制（顺带验证 billing 放行逻辑）。
+try:
+    import billing
+    import accounts as _acct
+    for _k, _v in _acct.load_users().items():
+        if _v.get("name") == name:
+            billing.grant(_k, days=1, note="selftest_tutor")
+            break
+except Exception as _e:
+    print("     [i] 开月租失败:", _e)
+
 # 未登录不能聊
 st, r = call("POST", "/api/chat/send", {"message": "什么是导数"})
 check("未登录被拒", st in (401, 403), (st, r))
