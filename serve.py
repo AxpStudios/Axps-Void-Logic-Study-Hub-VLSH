@@ -4153,6 +4153,11 @@ def main():
     print("    Page    : " + os.path.join(WEB_DIR, HOME))
     print("    Data    : " + fm.DATA_DIR)
     print("    Accounts: " + acct.USERS_FILE + "  (%d 个)" % len(users))
+    # 账号目录是算出来的，搬家后可能指错。这里只在有问题时打警告，
+    # 正常就不出声（上面那行已经写了路径和数量）。
+    for _lv, _msg in acct.check_data_root():
+        if _lv == "warn":
+            print(cl.colorize("    [警告] " + _msg, cl.YELLOW))
     print("    Owner   : " + acct.owner_name() + "   (站长，可进后台)")
     print("    Admins  : " + (", ".join(acct.admins()) or "(未配置)"))
     ai_state = "已配置" if ai.is_configured() else "未配置 (在后台「AI 设置」填 Key)"

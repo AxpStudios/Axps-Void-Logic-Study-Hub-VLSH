@@ -29,12 +29,22 @@ import threading
 import time
 
 # 数据根 = 本目录的上一级（VLSH 的父目录），整个项目可以整体搬盘
-DATA_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+#
+# 注意：这个路径是算出来的，不是写死的。把 VLSH 目录挪到别处（比如
+# D:\dsh\VLSH -> E:\VLSH），数据根就跟着变成 E:\，账号会「凭空消失」——
+# 系统会当成新站，静默建一个空 users.json，所有人要重新注册。
+# 所以：
+#   1. 可以用环境变量 VLSH_DATA_ROOT 显式指定，搬家后指回原处即可；
+#   2. check_data_root() 会在启动时校验，发现异常打警告，绝不静默建空库。
+_ENV_DATA_ROOT = os.environ.get("VLSH_DATA_ROOT", "").strip()
+DATA_ROOT = os.path.abspath(_ENV_DATA_ROOT) if _ENV_DATA_ROOT else \
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(DATA_ROOT, "data")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
 RESETS_FILE = os.path.join(DATA_DIR, "resets.json")
 ADMINS_FILE = os.path.join(DATA_ROOT, "admins.json")
 MAIL_CONFIG_FILE = os.path.join(DATA_ROOT, "mail_config.json")
+DATA_ROOT_FROM_ENV = bool(_ENV_DATA_ROOT)
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fa5]{2,20}$")
 
@@ -105,6 +115,84 @@ _tokens = {}          # token -> {uid, expires}
 # ---------------------------------------------------------------- storage
 def ensure_dirs():
     os.makedirs(DATA_DIR, exist_ok=True)
+
+
+def find_orphan_users():
+    """在项目目录里找「被落下的」users.json。
+
+    正常情况账号库在 DATA_ROOT\\data\\ 下（仓库外面）。如果有人在项目目录
+    里也放了一份非空 users.json，多半是从前搬过家 / 拷过目录，真正的账号
+    库可能就在那儿。返回找到的路径列表，没有就返回空。
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    cands = [
+        os.path.join(here, "data", "users.json"),
+        os.path.join(here, "users.json"),
+    ]
+    found = []
+    for p in cands:
+        try:
+            if not os.path.isfile(p) or os.path.abspath(p) == os.path.abspath(USERS_FILE):
+                continue
+            with open(p, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d:
+                found.append((p, len(d)))
+        except Exception:
+            continue
+    return found
+
+
+def check_data_root():
+    """启动时自检数据根，返回 (level, message) 列表。
+
+    level: "ok" 正常 / "warn" 需要人看一眼
+    这里只负责报告，不改任何文件——判断要不要恢复数据是人的事。
+    """
+    out = []
+    users_path = os.path.abspath(USERS_FILE)
+    try:
+        n = len(load_users())
+    except Exception:
+        n = 0
+
+    if DATA_ROOT_FROM_ENV:
+        out.append(("ok", "账号目录由环境变量 VLSH_DATA_ROOT 指定: " + DATA_ROOT))
+
+    if not os.path.isdir(DATA_ROOT):
+        out.append(("warn", "账号目录不存在: " + DATA_ROOT))
+
+    if n > 0:
+        out.append(("ok", "账号库: %s（%d 个账号）" % (users_path, n)))
+        # 正常有数据时，也提醒一下项目里是否有游离副本
+        orphans = find_orphan_users()
+        if orphans:
+            for p, c in orphans:
+                out.append(("warn", "项目目录里还有一份 users.json（%d 个账号）: %s"
+                            " —— 正在用的不是它，确认哪份是真数据后清掉多余的" % (c, p)))
+        return out
+
+    # 到这里说明读到 0 个账号，这是危险信号
+    orphans = find_orphan_users()
+    if orphans:
+        out.append(("warn",
+                    "账号库是空的，但项目目录里找到了有数据的 users.json！"))
+        for p, c in orphans:
+            out.append(("warn", "    %s（%d 个账号）" % (p, c)))
+        out.append(("warn",
+                    "    现在的账号目录是 %s" % DATA_ROOT))
+        out.append(("warn",
+                    "    如果那份才是真数据，用 VLSH_DATA_ROOT 指回它的上一级，例如："))
+        out.append(("warn",
+                    '      set VLSH_DATA_ROOT=%s' % os.path.dirname(os.path.dirname(orphans[0][0]))))
+    else:
+        out.append(("warn",
+                    "账号库是空的，而且项目目录里也没找到别的 users.json: " + users_path))
+        out.append(("warn",
+                    "    如果这是第一次部署，忽略这条即可；否则说明数据根指错了。"))
+        out.append(("warn",
+                    "    当前数据根: " + DATA_ROOT))
+    return out
 
 
 def _load(path, default):
