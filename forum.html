@@ -1272,7 +1272,7 @@ vague | adj. 模糊的"></textarea>
         <div>
           <div class="set-t">月租会员</div>
           <div class="set-d">
-            ¥3.99 / 30 天，解锁 DeepSeek-V4.1-Flash，每天 30 万 tokens
+            ¥4.99 / 30 天，解锁 DeepSeek-V4.1-Flash，每月 30 万 tokens
           </div>
         </div>
         <button class="btn btn-sm btn-ai365" id="btnSubPay">开通</button>
@@ -2858,7 +2858,7 @@ vague | adj. 模糊的"></textarea>
       const cur = provs.find(p => p.id === mine);
       if (cur && cur.id === 'deepseek') {
         note.innerHTML = 'DeepSeek-V4.1-Flash 更强，需要月租解锁，' +
-          '每天 30 万 tokens，用完自动切回免费模型。';
+          '每月 30 万 tokens，用完自动切回免费模型。';
       } else {
         note.innerHTML = 'GLM-4-Flash 免费，所有登录用户都能用，' +
           '每分钟限 3 次。充值后可以用 DeepSeek。';
@@ -5822,8 +5822,9 @@ vague | adj. 模糊的"></textarea>
     const box = $('subUsage');
     if (paid) {
       box.style.display = '';
-      const used = (s.today && s.today.total_tokens) || 0;
-      const limit = s.daily_limit || 300000;
+      // 额度按订阅周期算，不是按天
+      const used = (s.period && s.period.total_tokens) || 0;
+      const limit = s.quota || 300000;
       const pct = Math.min(100, Math.round(used / limit * 100));
       $('subUsageText').textContent =
         fmtTokens(used) + ' / ' + fmtTokens(limit) + ' tokens';
@@ -5844,7 +5845,7 @@ vague | adj. 模糊的"></textarea>
 
   async function openSubPay() {
     const s = state.sub || {};
-    const price = s.price != null ? s.price : 3.99;
+    const price = s.price != null ? s.price : 4.99;
     const days = s.days || 30;
     toast('扫码转账 ¥' + price + ' 后联系站长开通，' + days + ' 天有效');
   }

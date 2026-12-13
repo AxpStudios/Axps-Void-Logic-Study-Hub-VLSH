@@ -4,14 +4,15 @@ VLSH - 月租与 AI 用量记账
 
 规则（站长定）：
   - 免费用户：只能用智谱 GLM-4-Flash（免费），每分钟 3 次
-  - 月租用户：可以用 DeepSeek-V4.1-Flash，每天 30 万 tokens
-             当天额度用完 → 第二天自动刷新（不是按月算）
-  - 3.99 元 / 30 天，站长手动开通
+  - 月租用户：可以用 DeepSeek-V4.1-Flash，每 30 天 30 万 tokens
+             额度用完 → 退回免费模型；续费后重新计算
+  - 4.99 元 / 30 天，站长手动开通
 
 设计要点：
-  - 日期用本地日期 YYYY-MM-DD，不用时间戳算——跨天天然分开，
-    不需要任何定时任务去清零。
-  - 到期判断用「expires_at > now」，过期即失效，同样不需要定时任务。
+  - 用量按天分桶存（day 是本地日期 YYYY-MM-DD），但额度按**订阅周期**
+    累计：起点 = 到期时间 - 30 天。用户哪天开通就从哪天算，不是按自然月，
+    这样 28 号开通的人不会一开通就只剩 3 天额度。
+  - 到期判断用「expires_at > now」，过期即失效，不需要任何定时任务。
   - 记账失败绝不能影响 AI 调用本身：统计坏了是小事，
     把用户的正常提问弄挂是大事。
 """
@@ -20,12 +21,14 @@ import time
 
 import db
 
-# 每天免费额度之外的付费档用量上限
-DAILY_TOKEN_LIMIT = 300000
-
 # 月租单价与时长
-PRICE_YUAN = 3.99
+PRICE_YUAN = 4.99
 DAYS_PER_PERIOD = 30
+
+# 每个订阅周期的 DeepSeek 额度（不是每天！）
+# 30 万 tokens 约等于每天 1 万，正常问几十道题够用；
+# 成本上限约 2-3 元，4.99 的定价收得住。
+QUOTA_PER_PERIOD = 300000
 
 # 免费档每分钟次数（与 ai_summary.RATE_MAX 对应，独立配置便于调整）
 FREE_RATE_MAX = 3
@@ -152,28 +155,69 @@ def usage_of(uid, day=None):
             "total_tokens": p + c, "calls": int(row["calls"] or 0)}
 
 
+def period_start_ms(uid):
+    """当前订阅周期的起点（毫秒）。
+
+    额度按「订阅周期」算，不是按自然月：用户哪天开通，就从哪天开始算 30 天。
+    起点 = 到期时间 - 30 天。续费时到期时间顺延，起点自然跟着往后推。
+    没开通或已过期就返回 0（表示不适用）。
+    """
+    exp = expires_at(uid)
+    if exp <= now_ms():
+        return 0
+    return exp - DAYS_PER_PERIOD * 86400000
+
+
+def period_usage(uid):
+    """当前订阅周期内累计的用量。按天分桶存，这里加起来。"""
+    empty = {"prompt_tokens": 0, "completion_tokens": 0,
+             "total_tokens": 0, "calls": 0}
+    if not uid:
+        return empty
+    start = period_start_ms(uid)
+    if not start:
+        return empty
+    start_day = datetime.date.fromtimestamp(start / 1000).isoformat()
+    conn = db._connect()
+    row = conn.execute(
+        "SELECT COALESCE(SUM(prompt_tokens),0) AS p, "
+        "COALESCE(SUM(completion_tokens),0) AS c, "
+        "COALESCE(SUM(calls),0) AS n "
+        "FROM ai_usage WHERE uid = ? AND day >= ?", (uid, start_day)).fetchone()
+    if not row:
+        return empty
+    p = int(row["p"] or 0)
+    c = int(row["c"] or 0)
+    return {"prompt_tokens": p, "completion_tokens": c,
+            "total_tokens": p + c, "calls": int(row["n"] or 0)}
+
+
 def remaining_tokens(uid):
-    """今天还剩多少 token 额度（只对月租用户有意义）"""
-    used = usage_of(uid)["total_tokens"]
-    return max(0, DAILY_TOKEN_LIMIT - used)
+    """本周期还剩多少 token 额度（只对月租用户有意义）"""
+    used = period_usage(uid)["total_tokens"]
+    return max(0, QUOTA_PER_PERIOD - used)
 
 
 def is_quota_exhausted(uid):
-    """今天的付费额度是否已经用完"""
-    return usage_of(uid)["total_tokens"] >= DAILY_TOKEN_LIMIT
+    """本周期内的付费额度是否已经用完"""
+    return period_usage(uid)["total_tokens"] >= QUOTA_PER_PERIOD
 
 
 def usage_summary(uid):
     """给前端显示的一整包状态"""
     active = is_active(uid)
-    u = usage_of(uid)
+    today_u = usage_of(uid)
+    period_u = period_usage(uid) if active else {
+        "prompt_tokens": 0, "completion_tokens": 0,
+        "total_tokens": 0, "calls": 0}
     return {
         "paid": active,
         "expires_at": expires_at(uid),
-        "today": u,
-        "daily_limit": DAILY_TOKEN_LIMIT,
-        "remaining": max(0, DAILY_TOKEN_LIMIT - u["total_tokens"]),
-        "exhausted": active and u["total_tokens"] >= DAILY_TOKEN_LIMIT,
+        "today": today_u,
+        "period": period_u,
+        "quota": QUOTA_PER_PERIOD,
+        "remaining": max(0, QUOTA_PER_PERIOD - period_u["total_tokens"]),
+        "exhausted": active and period_u["total_tokens"] >= QUOTA_PER_PERIOD,
         "price": PRICE_YUAN,
         "days": DAYS_PER_PERIOD,
         "free_model": "glm-4-flash",
@@ -185,11 +229,12 @@ def usage_summary(uid):
 
 # ---------------------------------------------------------------- 权限
 def can_use_deepseek(uid):
-    """能不能用付费模型：必须是有效月租，且今天的额度没用完"""
+    """能不能用付费模型：必须是有效月租，且本周期额度没用完"""
     if not is_active(uid):
         return False, "DeepSeek 需要月租，请先开通"
     if is_quota_exhausted(uid):
-        return False, "今天的 %d tokens 额度已用完，明天自动恢复" % DAILY_TOKEN_LIMIT
+        return False, ("本月的 %d tokens 额度已用完，" % QUOTA_PER_PERIOD) +\
+            "续费后重新计算"
     return True, ""
 
 

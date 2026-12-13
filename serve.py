@@ -1217,7 +1217,7 @@ def h_GET_api_admin_subscriptions(app, ctx):
     return app._ok(items=billing.list_subscriptions(),
                     price=billing.PRICE_YUAN,
                     days=billing.DAYS_PER_PERIOD,
-                    daily_limit=billing.DAILY_TOKEN_LIMIT)
+                    quota=billing.QUOTA_PER_PERIOD)
 
 @route("POST", "/api/admin/subscription")
 def h_POST_api_admin_subscription(app, ctx):
