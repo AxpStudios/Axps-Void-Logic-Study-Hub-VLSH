@@ -75,7 +75,7 @@ HERE = """VLSH - 首次运行说明
     AI 功能需要 API Key。不配也能用论坛，只是 AI 按钮会提示未配置。
 
     1. 复制 ai_config.example.json 到上一级目录，改名为 ai_config.json
-       即：项目目录放在 D:\\dsh\\VLSH，配置就放在 D:\\dsh\\ai_config.json
+       即：项目目录放在 <根>\\VLSH，配置就放在 <根>\\ai_config.json
     2. 填 api_key（智谱 GLM 的 Key，https://open.bigmodel.cn/ 免费申请）
     3. 或者用本地模型：装 Ollama，拉一个模型，
        把 default_provider 改成 "deepseek"

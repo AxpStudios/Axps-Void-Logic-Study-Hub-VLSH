@@ -17,14 +17,16 @@ import urllib.error
 import urllib.request
 
 BASE = os.environ.get("ASS_BASE", "http://127.0.0.1:8921")
-ROOT = r"D:\dsh"
-ADMINS = os.path.join(ROOT, "admins.json")
-KEYFILE = os.path.join(ROOT, "admin_key.json")
 FAILS = []
 # 彩色控制台输出
 import colorlog as _cl   # noqa: E402
 import accounts as acct  # noqa: E402
 _cl.install()
+# 数据根不写死：从 accounts 取，和服务端用同一个算法。
+# 以前这里写死 D:\dsh，目录一改名测试就全挂。
+ROOT = acct.DATA_ROOT
+ADMINS = os.path.join(ROOT, "admins.json")
+KEYFILE = os.path.join(ROOT, "admin_key.json")
 
 BACKUP_ADMINS = None
 BACKUP_KEY = None

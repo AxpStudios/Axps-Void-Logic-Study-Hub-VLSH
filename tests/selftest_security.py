@@ -13,7 +13,7 @@ _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 安全回归：源码泄漏 / 目录穿越 / 敏感文件
 
 背景（真实事故）：
-  WEB_DIR 就是 D:\\dsh\\VLSH 目录本身，serve.py、accounts.py、db.py、
+  WEB_DIR 就是 <根>\\VLSH 目录本身，serve.py、accounts.py、db.py、
   data/ 都在这一层。SimpleHTTPRequestHandler 会把这些原样发出去。
   通过 frp 暴露到公网时，任何人 GET /../serve.py 就能拿到全部服务端源码。
 
