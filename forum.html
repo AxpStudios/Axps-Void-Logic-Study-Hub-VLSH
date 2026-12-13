@@ -391,12 +391,12 @@
   <!-- 回到顶部 -->
   <button class="to-top" id="toTop" title="回到顶部" aria-label="回到顶部" hidden>↑</button>
 
-  <!-- 月租开通 -->
+  <!-- 赞助 -->
   <div class="modal-mask" id="subPayModal" hidden>
     <div class="modal-card glass" style="max-width:400px">
-      <h3 style="margin:0 0 6px">开通月租会员</h3>
+      <h3 style="margin:0 0 6px">赞助站长</h3>
       <div class="set-d" id="paySummary" style="margin-bottom:14px">
-        ¥4.99 / 30 天，每月 30 万 tokens
+        金额随意 · 赞助一次永久可用
       </div>
       <div id="payQrBox" style="display:none;text-align:center;margin-bottom:12px">
         <img id="payQr" alt="收款码" style="max-width:200px;border-radius:12px">
@@ -1295,9 +1295,9 @@ vague | adj. 模糊的"></textarea>
       <b style="margin-left:4px">设置</b>
     </div>
 
-    <!-- 会员：月租解锁 DeepSeek -->
+    <!-- 赞助：金额随意，赞助后可用 DeepSeek -->
     <div class="glass settings-card" id="subCard">
-      <h4>会员</h4>
+      <h4>赞助</h4>
       <div class="sub-current">
         <div class="sub-badge" id="subBadge">免费</div>
         <div class="sub-main">
@@ -1307,22 +1307,22 @@ vague | adj. 模糊的"></textarea>
       </div>
       <div class="sub-usage" id="subUsage" style="display:none">
         <div class="sub-usage-head">
-          <span>本月用量</span>
-          <span id="subUsageText">0 / 300000 tokens</span>
+          <span>今日 tokens</span>
+          <span id="subUsageText">0 / 5000</span>
         </div>
         <div class="sub-bar"><i id="subBar" style="width:0%"></i></div>
         <div class="sub-usage-head" id="subChatLine" style="margin-top:8px">
-          今日对话 0 / 25 轮
+          今日对话 0 / 30 轮
         </div>
       </div>
       <div class="set-row" style="margin-top:12px">
         <div>
-          <div class="set-t">月租会员</div>
+          <div class="set-t">赞助后解锁 DeepSeek</div>
           <div class="set-d">
-            ¥4.99 / 30 天，解锁 DeepSeek-V4.1-Flash，每月 30 万 tokens
+            金额随意，赞助一次永久可用。每天 30 轮对话，总用量不超过 5000 tokens
           </div>
         </div>
-        <button class="btn btn-sm btn-ai365" id="btnSubPay">开通</button>
+        <button class="btn btn-sm btn-ai365" id="btnSubPay">赞助</button>
       </div>
     </div>
 
@@ -1413,24 +1413,24 @@ vague | adj. 模糊的"></textarea>
       <button data-tab="logs" id="tabLogs">运行日志</button>
     </div>
 
-    <!-- 会员：手动开通月租 -->
+    <!-- 赞助：手动记账 -->
     <div class="admin-panel" id="panel-members">
       <div class="glass" style="padding:16px;margin-bottom:14px">
-        <h4 style="margin:0 0 4px">开通月租</h4>
+        <h4 style="margin:0 0 4px">记录一笔赞助</h4>
         <div class="set-d" style="margin-bottom:12px">
-          ¥<span id="memPrice">4.99</span> / <span id="memDays">30</span> 天，
-          每周期 <span id="memQuota">30 万</span> tokens 的 DeepSeek 额度
+          赞助后该用户永久可用 DeepSeek，每天
+          <span id="memChatLimit">30</span> 轮对话、<span id="memQuota">5000</span> tokens
         </div>
         <div class="mem-form">
-          <input id="memName" type="text" placeholder="用户名（要开通的人）" maxlength="40">
-          <input id="memDaysInput" type="number" min="1" max="3650" value="30" placeholder="天数">
-          <button class="btn btn-sm btn-ai365" id="btnMemGrant">开通 / 续费</button>
+          <input id="memName" type="text" placeholder="用户名" maxlength="40">
+          <input id="memAmountInput" type="number" min="0.01" step="0.01" placeholder="金额（元）">
+          <button class="btn btn-sm btn-ai365" id="btnMemGrant">记一笔</button>
         </div>
-        <div class="hint" id="memHint">续费会在原到期时间上顺延，不浪费剩余天数</div>
+        <div class="hint" id="memHint">金额随意，多次赞助累加；记错了可以撤销</div>
       </div>
 
       <div class="glass" style="padding:16px">
-        <h4 style="margin:0 0 10px">已开通的会员</h4>
+        <h4 style="margin:0 0 10px">已赞助的用户</h4>
         <div id="memList" class="mem-list">加载中…</div>
       </div>
 
@@ -1518,7 +1518,7 @@ vague | adj. 模糊的"></textarea>
         </div>
       </div>
       <div class="glass" style="padding:16px;margin-top:12px">
-        <div class="t" style="margin-bottom:10px">DeepSeek · 月租会员专用</div>
+        <div class="t" style="margin-bottom:10px">DeepSeek · 赞助用户专用</div>
         <div class="field">
           <label>DeepSeek API Key（platform.deepseek.com 申请）</label>
           <input id="dsKeyInput" type="text" autocomplete="off"
@@ -1544,7 +1544,7 @@ vague | adj. 模糊的"></textarea>
         Key 只存在服务器 <code>&lt;项目根&gt;\..\ai_config.json</code> 里，页面永远拿不到完整 Key（只显示脱敏后的形态）。
         推荐用 <code>glm-4-flash</code>，永久免费；<code>glm-4.5-flash</code> 同样免费，但 2026-01-30 会下线。
         <br>
-        DeepSeek 只有开通月租的用户能用，每天 30 万 tokens。没填 Key 时，会员会自动退回免费的 GLM。
+        DeepSeek 只有赞助过的用户能用，每天 30 轮对话、5000 tokens。没填 Key 时，赞助用户会自动退回免费的 GLM。
       </div>
     </div>
 
@@ -2898,8 +2898,8 @@ vague | adj. 模糊的"></textarea>
 
   // ---------------------------------------------------------------- AI 引擎选择
   //
-  // 两个后端：GLM-4-Flash（免费）和 DeepSeek-V4.1-Flash（月租）。
-  // 用户的选择存在自己账号里，不影响别人；没月租时后端会自动退回 GLM。
+  // 两个后端：GLM-4-Flash（免费）和 DeepSeek-V4.1-Flash（赞助解锁）。
+  // 用户的选择存在自己账号里，不影响别人；没赞助时后端会自动退回 GLM。
   const AI_ICON = { glm: '☁️', deepseek: '🚀' };
 
   async function loadAiPicker() {
@@ -2924,7 +2924,7 @@ vague | adj. 模糊的"></textarea>
         if (p.default) tags += '<span class="ai-opt-tag">默认</span>';
         if (!p.available) {
           // 三种不可用原因要分开说，别都甩一句「未配置」
-          const why = p.reason === 'paid' ? '需月租'
+          const why = p.reason === 'paid' ? '需赞助'
             : p.reason === 'quota' ? '额度用完'
             : p.reason === 'nokey' ? '站长未配置'
             : '不可用';
@@ -2953,7 +2953,7 @@ vague | adj. 模糊的"></textarea>
             // 按后端给的原因分别提示，别都甩一句「未配置」
             const why = el.dataset.reason || '';
             if (why === 'paid') {
-              toast('DeepSeek 是会员功能，开通月租后可用（见上方「会员」）', true);
+              toast('DeepSeek 需要赞助，金额随意（见上方「赞助」）', true);
             } else if (why === 'quota') {
               toast(el.dataset.why || '本期额度已用完，续费后恢复', true);
             } else if (why === 'nokey' && pid === 'deepseek') {
@@ -2985,8 +2985,8 @@ vague | adj. 模糊的"></textarea>
       // 底部说明
       const cur = provs.find(p => p.id === mine);
       if (cur && cur.id === 'deepseek') {
-        note.innerHTML = 'DeepSeek-V4.1-Flash 更强，需要月租解锁，' +
-          '每月 30 万 tokens，用完自动切回免费模型。';
+        note.innerHTML = 'DeepSeek-V4.1-Flash 更强，赞助后可用，' +
+          '每天 30 轮对话、5000 tokens，用完自动切回免费模型。';
       } else {
         note.innerHTML = 'GLM-4-Flash 免费，所有登录用户都能用，' +
           '每分钟限 3 次。充值后可以用 DeepSeek。';
@@ -5929,41 +5929,40 @@ vague | adj. 模糊的"></textarea>
     state.sub = s;
     const paid = !!s.paid;
     const badge = $('subBadge');
-    badge.textContent = paid ? '会员' : '免费';
+    badge.textContent = paid ? '已赞助' : '免费';
     badge.classList.toggle('on', paid);
 
     if (paid) {
-      const d = new Date(Number(s.expires_at) || 0);
-      const left = Math.max(0, Math.ceil((d - Date.now()) / 86400000));
-      $('subTitle').textContent = '会员已开通';
-      $('subDesc').textContent = '到期 ' + d.toLocaleDateString('zh-CN') +
-        '（还剩 ' + left + ' 天），可用 DeepSeek';
-      $('btnSubPay').textContent = '续费';
+      const amt = Number(s.sponsor) || 0;
+      $('subTitle').textContent = '已赞助 · 可用 DeepSeek';
+      $('subDesc').textContent = '累计 ¥' + amt.toFixed(2) +
+        '，永久有效。每天 30 轮对话、5000 tokens';
+      $('btnSubPay').textContent = '再赞助一点';
     } else {
       $('subTitle').textContent = '免费版';
       $('subDesc').textContent = 'GLM-4-Flash 免费使用，每分钟 ' +
         (s.free_rate_max || 3) + ' 次';
-      $('btnSubPay').textContent = '开通';
+      $('btnSubPay').textContent = '赞助';
     }
 
-    // 用量条只在会员时显示，免费用户没有 token 额度概念
+    // 用量条只在赞助后显示，免费用户没有 token 额度概念
     const box = $('subUsage');
     if (paid) {
       box.style.display = '';
-      // 额度按订阅周期算，不是按天
-      const used = (s.period && s.period.total_tokens) || 0;
-      const limit = s.quota || 300000;
+      // 额度按天算，每天 5000 tokens
+      const used = (s.today && s.today.total_tokens) || 0;
+      const limit = s.quota || 5000;
       const pct = Math.min(100, Math.round(used / limit * 100));
       $('subUsageText').textContent =
         fmtTokens(used) + ' / ' + fmtTokens(limit) + ' tokens';
       const bar = $('subBar');
       bar.style.width = pct + '%';
       bar.classList.toggle('full', pct >= 100);
-      // 每天 25 轮对话，单独一行
+      // 每天 30 轮对话，单独一行
       const cl = $('subChatLine');
       if (cl) {
         const turns = s.chat_turns || 0;
-        const cap = s.chat_limit || 25;
+        const cap = s.chat_limit || 30;
         cl.textContent = '今日对话 ' + turns + ' / ' + cap + ' 轮' +
           (turns >= cap ? '（已用完，明天恢复）' : '');
         cl.className = 'sub-usage-head' + (turns >= cap ? ' full' : '');
@@ -5986,8 +5985,8 @@ vague | adj. 模糊的"></textarea>
     m.hidden = false;
     const s = state.sub || {};
     $('paySummary').textContent =
-      '¥' + (s.price != null ? s.price : 4.99) + ' / ' + (s.days || 30) +
-      ' 天，每周期 ' + fmtTokens(s.quota || 300000) + ' tokens';
+      '金额随意 · 赞助一次永久可用 · 每天 ' + (s.chat_limit || 30) + ' 轮对话、' +
+      fmtTokens(s.quota || 5000) + ' tokens';
     try {
       const r = await api('/api/me/subscription/pay', { method: 'POST', body: {} });
       if (r.ok) {
@@ -6002,7 +6001,7 @@ vague | adj. 模糊的"></textarea>
         else { nt.style.display = 'none'; }
         if (!r.qr && !r.wechat) {
           $('payQrBox').style.display = 'none';
-          $('payWechat').textContent = '站长还没设置收款方式，请直接联系站长开通';
+          $('payWechat').textContent = '站长还没设置收款方式，请直接联系站长';
           $('payWechat').style.display = '';
         }
       }
@@ -7546,27 +7545,24 @@ vague | adj. 模糊的"></textarea>
     try {
       const r = await adminApi('/api/admin/subscriptions');
       if (!r.ok) { box.textContent = r.error || '加载失败'; return; }
-      $('memPrice').textContent = r.price;
-      $('memDays').textContent = r.days;
-      $('memQuota').textContent = fmtTokens(r.quota);
+      $('memQuota').textContent = fmtTokens(r.quota || 5000);
+      $('memChatLimit').textContent = r.chat_limit || 30;
       loadPaySettings();
       const items = r.items || [];
       if (!items.length) {
-        box.innerHTML = '<div class="hint">还没有开通任何会员</div>';
+        box.innerHTML = '<div class="hint">还没有人赞助</div>';
         return;
       }
-      const now = Date.now();
       box.innerHTML = items.map(it => {
-        const alive = Number(it.expires_at) > now;
-        const left = alive
-          ? Math.ceil((Number(it.expires_at) - now) / 86400000) + ' 天后到期'
-          : '已过期';
+        const amt = Number(it.total_yuan) || 0;
+        const alive = amt > 0;
         return '<div class="mem-row">' +
           '<span class="mem-tag ' + (alive ? 'on' : 'off') + '">' +
-          (alive ? '会员' : '过期') + '</span>' +
+          (alive ? '已赞助' : '已撤销') + '</span>' +
           '<span class="mem-who">' + esc(it.uid) + '</span>' +
-          '<span class="mem-exp">' + fmtDate(it.expires_at) + '（' + left + '）</span>' +
-          '<button class="btn btn-sm" data-revoke="' + esc(it.uid) + '">取消</button>' +
+          '<span class="mem-exp">¥' + amt.toFixed(2) + ' · ' +
+          fmtDate(it.updated_at) + '</span>' +
+          '<button class="btn btn-sm" data-revoke="' + esc(it.uid) + '">撤销</button>' +
           '</div>';
       }).join('');
       box.querySelectorAll('button[data-revoke]').forEach(b => {
@@ -7606,30 +7602,33 @@ vague | adj. 模糊的"></textarea>
 
   async function membersGrant() {
     const name = ($('memName').value || '').trim();
-    const days = parseInt($('memDaysInput').value, 10) || 30;
+    const amount = parseFloat($('memAmountInput').value);
     const hint = $('memHint');
     if (!name) { hint.textContent = '请填写用户名'; $('memName').focus(); return; }
+    if (!(amount > 0)) { hint.textContent = '金额要大于 0'; $('memAmountInput').focus(); return; }
     try {
       const r = await adminApi('/api/admin/subscription', {
-        method: 'POST', body: { name, days, action: 'grant' } });
-      if (!r.ok) { hint.textContent = r.error || '开通失败'; return; }
-      hint.textContent = '已为 ' + r.name + ' 开通，到期 ' + fmtDate(r.expires_at);
+        method: 'POST', body: { name, amount, action: 'grant' } });
+      if (!r.ok) { hint.textContent = r.error || '记录失败'; return; }
+      hint.textContent = '已记录：' + r.name + ' 累計 ¥' + (Number(r.sponsor) || 0).toFixed(2) +
+        '，现在可以用 DeepSeek 了';
       $('memName').value = '';
+      $('memAmountInput').value = '';
       adminMembers();
     } catch (e) {
-      hint.textContent = '开通失败';
+      hint.textContent = '记录失败';
     }
   }
 
   async function membersRevoke(uid) {
-    if (!confirm('确定取消这个会员？取消后立刻失效。')) return;
+    if (!confirm('确定撤销这个用户的赞助资格？撤销后他立刻失去 DeepSeek。')) return;
     try {
       const r = await adminApi('/api/admin/subscription', {
         method: 'POST', body: { uid, action: 'revoke' } });
-      if (!r.ok) { toast(r.error || '取消失败', true); return; }
-      toast('已取消');
+      if (!r.ok) { toast(r.error || '撤销失败', true); return; }
+      toast('已撤销');
       adminMembers();
-    } catch (e) { toast('取消失败', true); }
+    } catch (e) { toast('撤销失败', true); }
   }
 
   // 后台 AI 设置
@@ -7649,7 +7648,7 @@ vague | adj. 模糊的"></textarea>
       : '粘贴智谱 API Key';
     $('aiMsg').textContent = '';
 
-    // DeepSeek（月租档）：单独一套 key，各查各的
+    // DeepSeek（赞助档）：单独一套 key，各查各的
     const dsProv = (r.providers || []).find(p => p.id === 'deepseek') || {};
     $('dsModelInput').value = dsProv.model || 'deepseek-flash';
     $('dsKeyHint').textContent = dsProv.available

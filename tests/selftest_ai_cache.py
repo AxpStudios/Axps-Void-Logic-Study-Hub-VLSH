@@ -122,7 +122,7 @@ try:
 
     # 这套测试要连续调好几次 AI（验证缓存失效的每个触发点），
     # 免费档每分钟只有 3 次，会被限流打成 429。
-    # 给它开一个月租：既绕开频率限制，又顺带验证 billing 真的能放行。
+    # 给它记一笔赞助：既绕开频率限制，又顺带验证 billing 真的能放行。
     try:
         import billing
         import accounts as _acct
@@ -132,9 +132,12 @@ try:
                 _uid = _k
                 break
         if _uid:
-            billing.grant(_uid, days=1, note="selftest_ai_cache")
+            billing.grant(_uid, amount=1, note="selftest_ai_cache")
+            # 数据库写入之后，服务进程那边可能还读到旧状态，
+            # 给它一点时间（WAL 提交 + 下一次查询）。
+            time.sleep(1.0)
     except Exception as _e:
-        print("     [i] 开月租失败，可能被限流:", _e)
+        print("     [i] 记赞助失败，可能被限流:", _e)
 
     st, r = call("POST", "/api/post", {
         "title": "HTTP 缓存测试 " + suffix,

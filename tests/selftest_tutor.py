@@ -140,7 +140,7 @@ try:
     import accounts as _acct
     for _k, _v in _acct.load_users().items():
         if _v.get("name") == name:
-            billing.grant(_k, days=1, note="selftest_tutor")
+            billing.grant(_k, amount=1, note="selftest_tutor")
             break
 except Exception as _e:
     print("     [i] 开月租失败:", _e)

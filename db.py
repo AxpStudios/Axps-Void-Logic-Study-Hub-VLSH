@@ -351,6 +351,17 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     created_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0
 );
+
+-- 赞助：一人一行，金额随意，赞助过就永久可用 DeepSeek。
+-- 和 subscriptions 分开存：那张表是「月租 + 到期时间」的模型，
+-- 这里的规则是「给过钱就一直能用」，用金额当判据更直接。
+CREATE TABLE IF NOT EXISTS sponsors (
+    uid TEXT PRIMARY KEY,
+    total_yuan REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

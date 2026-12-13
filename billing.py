@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-VLSH - 月租与 AI 用量记账
+VLSH - 打赏与 AI 用量记账
 
 规则（站长定）：
   - 免费用户：只能用智谱 GLM-4-Flash（免费），每分钟 3 次
-  - 月租用户：可以用 DeepSeek-V4.1-Flash，每 30 天 30 万 tokens
-             额度用完 → 退回免费模型；续费后重新计算
-  - 4.99 元 / 30 天，站长手动开通
+  - 赞助过的用户：可以用 DeepSeek-V4.1-Flash
+         每天最多 30 轮对话，且每天总用量不超过 5000 tokens
+  - 赞助金额随意，一次赞助永久可用（没有月租、没有到期时间）
 
 设计要点：
-  - 用量按天分桶存（day 是本地日期 YYYY-MM-DD），但额度按**订阅周期**
-    累计：起点 = 到期时间 - 30 天。用户哪天开通就从哪天算，不是按自然月，
-    这样 28 号开通的人不会一开通就只剩 3 天额度。
-  - 到期判断用「expires_at > now」，过期即失效，不需要任何定时任务。
+  - 所有额度都按**自然日**算：day 存本地日期 YYYY-MM-DD，跨天自动归零，
+    不需要任何定时任务去清零。
+  - 两道闸：轮数 30 和 tokens 5000，谁先到谁生效。
   - 记账失败绝不能影响 AI 调用本身：统计坏了是小事，
     把用户的正常提问弄挂是大事。
 """
@@ -23,18 +22,12 @@ import time
 
 import db
 
-# 月租单价与时长
-PRICE_YUAN = 4.99
-DAYS_PER_PERIOD = 30
+# 赞助用户每天能用的 DeepSeek 总量（token）
+DAILY_TOKEN_LIMIT = 5000
 
-# 每个订阅周期的 DeepSeek 额度（不是每天！）
-# 30 万 tokens 约等于每天 1 万，正常问几十道题够用；
-# 成本上限约 2-3 元，4.99 的定价收得住。
-QUOTA_PER_PERIOD = 300000
-
-# 月租用户每天最多问几轮 DeepSeek 对话（自然日，第二天自动重置）
-# 和 token 额度是两道独立的闸：谁先到谁生效。
-DAILY_CHAT_LIMIT = 25
+# 赞助用户每天最多问几轮 DeepSeek 对话（自然日，第二天自动重置）
+# 和 token 上限是两道独立的闸：谁先到谁生效。
+DAILY_CHAT_LIMIT = 30
 
 # 免费档每分钟次数（与 ai_summary.RATE_MAX 对应，独立配置便于调整）
 FREE_RATE_MAX = 3
@@ -82,75 +75,95 @@ def now_ms():
     return int(time.time() * 1000)
 
 
-# ---------------------------------------------------------------- 月租
-def get_subscription(uid):
-    """返回该用户的月租记录，没有就返回 None"""
+# ---------------------------------------------------------------- 赞助
+def get_sponsor(uid):
+    """返回赞助记录，没赞助过就返回 None"""
     if not uid:
         return None
-    conn = db._connect()
-    row = conn.execute(
-        "SELECT uid, expires_at, note, created_at, updated_at "
-        "FROM subscriptions WHERE uid = ?", (uid,)).fetchone()
-    return dict(row) if row else None
+    try:
+        conn = db._connect()
+        row = conn.execute(
+            "SELECT uid, total_yuan, note, created_at, updated_at "
+            "FROM sponsors WHERE uid = ?", (uid,)).fetchone()
+        return dict(row) if row else None
+    except Exception:
+        return None
 
 
 def is_active(uid):
-    """月租是否在有效期内"""
-    sub = get_subscription(uid)
-    if not sub:
+    """这个用户能不能用 DeepSeek：赞助过（金额 > 0）就行，永久有效。
+
+    名字保留 is_active，因为 ai_summary / ai_tutor 的限流都调它，
+    改名字要动好几处，没必要。
+    """
+    sp = get_sponsor(uid)
+    if not sp:
         return False
-    return int(sub.get("expires_at") or 0) > now_ms()
+    try:
+        return float(sp.get("total_yuan") or 0) > 0
+    except (TypeError, ValueError):
+        return False
 
 
-def expires_at(uid):
-    sub = get_subscription(uid)
-    return int(sub.get("expires_at") or 0) if sub else 0
+def sponsor_amount(uid):
+    """累计赞助了多少钱"""
+    sp = get_sponsor(uid)
+    if not sp:
+        return 0.0
+    try:
+        return float(sp.get("total_yuan") or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
-def grant(uid, days=DAYS_PER_PERIOD, note="", extend=True):
-    """给用户开通/续费。
+def grant(uid, amount=1.0, note=""):
+    """记一笔赞助。金额随意，多次赞助累加。
 
-    extend=True 时在原到期时间上顺延（续费不浪费剩余天数），
-    否则从当前时间重新算。
+    返回累计金额；uid 为空返回 None。
     """
     if not uid:
         return None
+    try:
+        amt = float(amount or 0)
+    except (TypeError, ValueError):
+        amt = 0.0
     now = now_ms()
-    cur = get_subscription(uid)
-    base = now
-    if extend and cur and int(cur.get("expires_at") or 0) > now:
-        base = int(cur["expires_at"])
-    new_exp = base + int(days) * 86400000
+    cur = get_sponsor(uid)
+    total = (float(cur.get("total_yuan") or 0) if cur else 0.0) + amt
     conn = db._connect()
     conn.execute(
-        "INSERT INTO subscriptions (uid, expires_at, note, created_at, updated_at) "
+        "INSERT INTO sponsors (uid, total_yuan, note, created_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT(uid) DO UPDATE SET expires_at = excluded.expires_at, "
+        "ON CONFLICT(uid) DO UPDATE SET total_yuan = excluded.total_yuan, "
         "note = excluded.note, updated_at = excluded.updated_at",
-        (uid, new_exp, note or "", (cur or {}).get("created_at") or now, now))
-    return new_exp
+        (uid, total, (note or "").strip()[:200],
+         (cur or {}).get("created_at") or now, now))
+    return total
 
 
 def revoke(uid):
-    """立刻取消月租（到期时间设成现在）"""
+    """撤销赞助资格（记录保留，金额清零，方便日后对账）"""
     if not uid:
         return
     now = now_ms()
     conn = db._connect()
     conn.execute(
-        "INSERT INTO subscriptions (uid, expires_at, note, created_at, updated_at) "
+        "INSERT INTO sponsors (uid, total_yuan, note, created_at, updated_at) "
         "VALUES (?, 0, '', ?, ?) "
-        "ON CONFLICT(uid) DO UPDATE SET expires_at = 0, updated_at = excluded.updated_at",
+        "ON CONFLICT(uid) DO UPDATE SET total_yuan = 0, updated_at = excluded.updated_at",
         (uid, now, now))
 
 
-def list_subscriptions():
-    """所有开通过的记录，按到期时间倒序"""
-    conn = db._connect()
-    rows = conn.execute(
-        "SELECT uid, expires_at, note, created_at, updated_at "
-        "FROM subscriptions ORDER BY expires_at DESC").fetchall()
-    return [dict(r) for r in rows]
+def list_sponsors():
+    """所有赞助记录，按金额倒序"""
+    try:
+        conn = db._connect()
+        rows = conn.execute(
+            "SELECT uid, total_yuan, note, created_at, updated_at "
+            "FROM sponsors ORDER BY total_yuan DESC").fetchall()
+        return [dict(r) for r in rows]
+    except Exception:
+        return []
 
 
 # ---------------------------------------------------------------- 对话轮数
@@ -234,76 +247,34 @@ def usage_of(uid, day=None):
             "total_tokens": p + c, "calls": int(row["calls"] or 0)}
 
 
-def period_start_ms(uid):
-    """当前订阅周期的起点（毫秒）。
-
-    额度按「订阅周期」算，不是按自然月：用户哪天开通，就从哪天开始算 30 天。
-    起点 = 到期时间 - 30 天。续费时到期时间顺延，起点自然跟着往后推。
-    没开通或已过期就返回 0（表示不适用）。
-    """
-    exp = expires_at(uid)
-    if exp <= now_ms():
-        return 0
-    return exp - DAYS_PER_PERIOD * 86400000
-
-
-def period_usage(uid):
-    """当前订阅周期内累计的用量。按天分桶存，这里加起来。"""
-    empty = {"prompt_tokens": 0, "completion_tokens": 0,
-             "total_tokens": 0, "calls": 0}
-    if not uid:
-        return empty
-    start = period_start_ms(uid)
-    if not start:
-        return empty
-    start_day = datetime.date.fromtimestamp(start / 1000).isoformat()
-    conn = db._connect()
-    row = conn.execute(
-        "SELECT COALESCE(SUM(prompt_tokens),0) AS p, "
-        "COALESCE(SUM(completion_tokens),0) AS c, "
-        "COALESCE(SUM(calls),0) AS n "
-        "FROM ai_usage WHERE uid = ? AND day >= ?", (uid, start_day)).fetchone()
-    if not row:
-        return empty
-    p = int(row["p"] or 0)
-    c = int(row["c"] or 0)
-    return {"prompt_tokens": p, "completion_tokens": c,
-            "total_tokens": p + c, "calls": int(row["n"] or 0)}
-
-
 def remaining_tokens(uid):
-    """本周期还剩多少 token 额度（只对月租用户有意义）"""
-    used = period_usage(uid)["total_tokens"]
-    return max(0, QUOTA_PER_PERIOD - used)
+    """今天还剩多少 token（赞助用户）"""
+    used = usage_of(uid)["total_tokens"]
+    return max(0, DAILY_TOKEN_LIMIT - used)
 
 
 def is_quota_exhausted(uid):
-    """本周期内的付费额度是否已经用完"""
-    return period_usage(uid)["total_tokens"] >= QUOTA_PER_PERIOD
+    """今天的 token 是不是用完了"""
+    return usage_of(uid)["total_tokens"] >= DAILY_TOKEN_LIMIT
 
 
 def usage_summary(uid):
     """给前端显示的一整包状态"""
     active = is_active(uid)
     today_u = usage_of(uid)
-    period_u = period_usage(uid) if active else {
-        "prompt_tokens": 0, "completion_tokens": 0,
-        "total_tokens": 0, "calls": 0}
     return {
         "paid": active,
-        "expires_at": expires_at(uid),
+        "sponsor": sponsor_amount(uid),
         "today": today_u,
-        "period": period_u,
-        "quota": QUOTA_PER_PERIOD,
-        "remaining": max(0, QUOTA_PER_PERIOD - period_u["total_tokens"]),
-        "exhausted": active and period_u["total_tokens"] >= QUOTA_PER_PERIOD,
-        # 每天 25 轮对话（只影响 DeepSeek 聊天，不影响工具）
+        # 今天的 token 额度
+        "quota": DAILY_TOKEN_LIMIT,
+        "remaining": max(0, DAILY_TOKEN_LIMIT - today_u["total_tokens"]),
+        "exhausted": active and today_u["total_tokens"] >= DAILY_TOKEN_LIMIT,
+        # 今天的对话轮数
         "chat_turns": chat_turns_today(uid),
         "chat_limit": DAILY_CHAT_LIMIT,
         "chat_remaining": chat_remaining(uid),
         "chat_exhausted": active and is_chat_limit_hit(uid),
-        "price": PRICE_YUAN,
-        "days": DAYS_PER_PERIOD,
         "free_model": "glm-4-flash",
         "paid_model": "deepseek-flash",
         "free_rate_max": FREE_RATE_MAX,
@@ -313,21 +284,21 @@ def usage_summary(uid):
 
 # ---------------------------------------------------------------- 权限
 def can_use_deepseek(uid):
-    """能不能用付费模型：必须是有效月租，且本周期额度没用完。
+    """能不能用 DeepSeek：赞助过，且今天的 5000 tokens 没用完。
 
     注意：这里**不含**每日对话轮数限制 —— 那个只针对聊天，
-    摘要/翻译/出题这些工具不该被「25 轮」卡住（见 can_chat_deepseek）。
+    摘要/翻译/出题这些工具不该被「30 轮」卡住（见 can_chat_deepseek）。
     """
     if not is_active(uid):
-        return False, "DeepSeek 需要月租，请先开通"
+        return False, "DeepSeek 需要先赞助，金额随意"
     if is_quota_exhausted(uid):
-        return False, ("本月的 %d tokens 额度已用完，" % QUOTA_PER_PERIOD) +\
-            "续费后重新计算"
+        return False, ("今天的 %d tokens 已经用完了，明天自动恢复"
+                       % DAILY_TOKEN_LIMIT)
     return True, ""
 
 
 def can_chat_deepseek(uid):
-    """聊天专用的判断：在 can_use_deepseek 之上再加「今天 25 轮」。"""
+    """聊天专用的判断：在 can_use_deepseek 之上再加「今天 30 轮」。"""
     ok, why = can_use_deepseek(uid)
     if not ok:
         return False, why

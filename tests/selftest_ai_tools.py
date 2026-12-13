@@ -98,7 +98,7 @@ try:
     import billing
     for _k, _v in acct.load_users().items():
         if _v.get("name") == NAME:
-            billing.grant(_k, days=1, note="selftest_ai_tools")
+            billing.grant(_k, amount=1, note="selftest_ai_tools")
             break
 except Exception as _e:
     print("     [i] 开月租失败:", _e)

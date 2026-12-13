@@ -1218,18 +1218,18 @@ def h_POST_api_me_subscription_pay(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    # 手动开通：这里只把「怎么付」告诉用户，不发起任何支付
+    # 手动赞助：这里只把「怎么付」告诉用户，不发起任何支付
     pay = billing.load_pay()
     has_qr = os.path.isfile(billing.PAY_QR_FILE)
     return app._ok(
-        price=billing.PRICE_YUAN,
-        days=billing.DAYS_PER_PERIOD,
-        quota=billing.QUOTA_PER_PERIOD,
+        amount="任意",
+        daily_chat=billing.DAILY_CHAT_LIMIT,
+        daily_tokens=billing.DAILY_TOKEN_LIMIT,
         method="manual",
         wechat=(pay.get("wechat") or "").strip(),
         note=(pay.get("note") or "").strip(),
         qr="/api/payqr" if has_qr else "",
-        tip="扫码转账后，把你的用户名发给站长，开通后即可使用 DeepSeek。")
+        tip="扫码转账任意金额，然后告诉站长你的用户名，开通后即可使用 DeepSeek。")
 
 @route("GET", "/api/payqr")
 def h_GET_api_payqr(app, ctx):
@@ -1283,10 +1283,9 @@ def h_GET_api_admin_subscriptions(app, ctx):
     a = app._require_admin()
     if not a:
         return None
-    return app._ok(items=billing.list_subscriptions(),
-                    price=billing.PRICE_YUAN,
-                    days=billing.DAYS_PER_PERIOD,
-                    quota=billing.QUOTA_PER_PERIOD)
+    return app._ok(items=billing.list_sponsors(),
+                    quota=billing.DAILY_TOKEN_LIMIT,
+                    chat_limit=billing.DAILY_CHAT_LIMIT)
 
 @route("POST", "/api/admin/subscription")
 def h_POST_api_admin_subscription(app, ctx):
@@ -1296,7 +1295,7 @@ def h_POST_api_admin_subscription(app, ctx):
         return None
     users = acct.load_users()
     target = None
-    # 两种定位方式：按用户名（手动开通），或按 uid（列表里的取消按钮）
+    # 两种定位方式：按用户名（手动记一笔），或按 uid（列表里的撤销按钮）
     want_uid = (body.get("uid") or "").strip()
     if want_uid:
         info = users.get(want_uid)
@@ -1318,19 +1317,20 @@ def h_POST_api_admin_subscription(app, ctx):
     if action == "revoke":
         billing.revoke(uid)
         return app._ok(uid=uid, name=info.get("name"),
-                        expires_at=0, paid=False)
+                        sponsor=0, paid=False)
 
+    # 记录一笔赞助。金额随意，多次累加。
     try:
-        days = int(body.get("days") or billing.DAYS_PER_PERIOD)
+        amount = float(body.get("amount") or 0)
     except (TypeError, ValueError):
-        days = billing.DAYS_PER_PERIOD
-    days = max(1, min(days, 3650))
+        amount = 0.0
+    if amount <= 0:
+        return app._err("金额要大于 0（金额随意，填实际收到的数）")
     note = (body.get("note") or "").strip()
-    exp = billing.grant(uid, days=days, note=note,
-                        extend=bool(body.get("extend", True)))
-    print("   [billing] %s 开通 %s %d 天" % (a.get("name"), info.get("name"), days),
-          flush=True)
-    return app._ok(uid=uid, name=info.get("name"), expires_at=exp,
+    total = billing.grant(uid, amount=amount, note=note)
+    print("   [billing] %s 记录赞助 %s ¥%.2f（累计 ¥%.2f）"
+          % (a.get("name"), info.get("name"), amount, total), flush=True)
+    return app._ok(uid=uid, name=info.get("name"), sponsor=total,
                     paid=billing.is_active(uid))
 
 @route("GET", "/api/notifications")
