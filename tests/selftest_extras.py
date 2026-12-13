@@ -77,6 +77,9 @@ if os.path.isfile(mani_p):
         src = (ic.get("src") or "").lstrip("/")
         if not src:
             continue
+        # src 可能带 ?v=2 这种缓存版本号（换图标时用来刷掉旧缓存），
+        # 查磁盘前要先去掉，否则会把存在的文件误判成缺失。
+        src = src.split("?", 1)[0].split("#", 1)[0]
         p2 = os.path.join(HERE, src)
         if not os.path.isfile(p2):
             missing.append(src)

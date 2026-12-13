@@ -12,12 +12,12 @@
 <script defer src="/vendor/highlight/highlight.min.js" onload="window.dispatchEvent(new Event('hljsready'))"></script>
 <!-- 流程图 / 时序图：本地内置，离线可用 -->
 <script defer src="/vendor/mermaid/mermaid.min.js" onload="window.dispatchEvent(new Event('mermaidready'))"></script>
-<link rel="icon" href="/assets/icon-32.png" sizes="32x32" type="image/png">
-<link rel="icon" href="/assets/icon-64.png" sizes="64x64" type="image/png">
-<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="icon" href="/assets/icon-32.png?v=2" sizes="32x32" type="image/png">
+<link rel="icon" href="/assets/icon-64.png?v=2" sizes="64x64" type="image/png">
+<link rel="icon" href="/assets/favicon.ico?v=2" sizes="any">
 <!-- iOS 添加到主屏幕用的图标，必须是 180x180 且不透明底 -->
-<link rel="apple-touch-icon" href="/assets/icon-180.png">
-<meta name="theme-color" content="#a9f78f">
+<link rel="apple-touch-icon" href="/assets/icon-180.png?v=2">
+<meta name="theme-color" content="#c484dc">
 
 <!-- PWA：可「添加到主屏幕」，像原生 App 一样全屏运行 -->
 <link rel="manifest" href="/manifest.json">
@@ -33,7 +33,7 @@
 <div id="app">
   <header class="topbar">
     <div class="logo" id="logoHome">
-      <img class="mark" src="/assets/icon-logo.png" alt="VLSH" width="34" height="34">
+      <img class="mark" src="/assets/icon-logo.png?v=2" alt="VLSH" width="34" height="34">
       <div>
         <b>VLSH</b>
         <small>学习论坛 · 一起学点东西</small>
@@ -1586,7 +1586,7 @@ vague | adj. 模糊的"></textarea>
     return (dt.getMonth() + 1) + '月' + dt.getDate() + '日';
   }
   // 官方图标，头像为空时用这个当占位
-  const BRAND_ICON = '/assets/icon-logo.png';
+  const BRAND_ICON = '/assets/icon-logo.png?v=2';
 
   function initials(name) {
     const n = String(name || '?').trim();

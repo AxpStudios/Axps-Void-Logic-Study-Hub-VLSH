@@ -194,11 +194,14 @@ except ImportError:
     print("     [i] 没有 PIL，跳过透明度检查")
 
 # 页面引用
-check("logo 用 img 标签", '<img class="mark" src="/assets/icon-logo.png"' in HTML)
+# 图标 URL 后面会跟 ?v=2 这类缓存版本号（换图标时刷掉旧缓存），
+# 比对前先去掉，免得每次升版本号都要改测试。
+HTML_NOQ = re.sub(r"\?v=\d+", "", HTML)
+check("logo 用 img 标签", '<img class="mark" src="/assets/icon-logo.png"' in HTML_NOQ)
 check("没有旧的文字 logo", '<div class="mark">A</div>' not in HTML)
-check("favicon 指向新图标", '/assets/icon-32.png' in HTML)
-check("有 64px favicon（高分屏）", '/assets/icon-64.png' in HTML)
-check("有 apple-touch-icon", 'rel="apple-touch-icon" href="/assets/icon-180.png"' in HTML)
+check("favicon 指向新图标", '/assets/icon-32.png' in HTML_NOQ)
+check("有 64px favicon（高分屏）", '/assets/icon-64.png' in HTML_NOQ)
+check("有 apple-touch-icon", 'rel="apple-touch-icon" href="/assets/icon-180.png"' in HTML_NOQ)
 check("没有旧的内联 svg favicon", 'rel="icon" href="data:image/svg' not in HTML)
 check("有 theme-color", 'name="theme-color"' in HTML)
 # .mark 样式改成了图片，不能再有渐变背景（那是给字母方块用的）
