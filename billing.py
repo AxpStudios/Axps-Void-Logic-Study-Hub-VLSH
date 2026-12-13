@@ -32,6 +32,10 @@ DAYS_PER_PERIOD = 30
 # 成本上限约 2-3 元，4.99 的定价收得住。
 QUOTA_PER_PERIOD = 300000
 
+# 月租用户每天最多问几轮 DeepSeek 对话（自然日，第二天自动重置）
+# 和 token 额度是两道独立的闸：谁先到谁生效。
+DAILY_CHAT_LIMIT = 25
+
 # 免费档每分钟次数（与 ai_summary.RATE_MAX 对应，独立配置便于调整）
 FREE_RATE_MAX = 3
 FREE_RATE_WINDOW = 60
@@ -149,6 +153,47 @@ def list_subscriptions():
     return [dict(r) for r in rows]
 
 
+# ---------------------------------------------------------------- 对话轮数
+def chat_turns_today(uid):
+    """今天已经问了几轮 DeepSeek 对话"""
+    if not uid:
+        return 0
+    try:
+        conn = db._connect()
+        row = conn.execute(
+            "SELECT turns FROM ai_chat_turns WHERE uid = ? AND day = ?",
+            (uid, today())).fetchone()
+        return int(row["turns"] or 0) if row else 0
+    except Exception:
+        return 0
+
+
+def add_chat_turn(uid):
+    """记一轮对话。异常吞掉，别因为记账把正常提问弄挂。"""
+    if not uid:
+        return
+    try:
+        conn = db._connect()
+        conn.execute(
+            "INSERT INTO ai_chat_turns (uid, day, turns, last_at) "
+            "VALUES (?, ?, 1, ?) "
+            "ON CONFLICT(uid, day) DO UPDATE SET "
+            "turns = turns + 1, last_at = excluded.last_at",
+            (uid, today(), now_ms()))
+    except Exception:
+        pass
+
+
+def chat_remaining(uid):
+    """今天还剩几轮对话"""
+    return max(0, DAILY_CHAT_LIMIT - chat_turns_today(uid))
+
+
+def is_chat_limit_hit(uid):
+    """今天的对话轮数是不是用完了"""
+    return chat_turns_today(uid) >= DAILY_CHAT_LIMIT
+
+
 # ---------------------------------------------------------------- 用量
 def add_usage(uid, prompt_tokens=0, completion_tokens=0, calls=1):
     """累加当天的用量。任何异常都吞掉——记账不能拖垮 AI 调用。"""
@@ -252,6 +297,11 @@ def usage_summary(uid):
         "quota": QUOTA_PER_PERIOD,
         "remaining": max(0, QUOTA_PER_PERIOD - period_u["total_tokens"]),
         "exhausted": active and period_u["total_tokens"] >= QUOTA_PER_PERIOD,
+        # 每天 25 轮对话（只影响 DeepSeek 聊天，不影响工具）
+        "chat_turns": chat_turns_today(uid),
+        "chat_limit": DAILY_CHAT_LIMIT,
+        "chat_remaining": chat_remaining(uid),
+        "chat_exhausted": active and is_chat_limit_hit(uid),
         "price": PRICE_YUAN,
         "days": DAYS_PER_PERIOD,
         "free_model": "glm-4-flash",
@@ -263,12 +313,27 @@ def usage_summary(uid):
 
 # ---------------------------------------------------------------- 权限
 def can_use_deepseek(uid):
-    """能不能用付费模型：必须是有效月租，且本周期额度没用完"""
+    """能不能用付费模型：必须是有效月租，且本周期额度没用完。
+
+    注意：这里**不含**每日对话轮数限制 —— 那个只针对聊天，
+    摘要/翻译/出题这些工具不该被「25 轮」卡住（见 can_chat_deepseek）。
+    """
     if not is_active(uid):
         return False, "DeepSeek 需要月租，请先开通"
     if is_quota_exhausted(uid):
         return False, ("本月的 %d tokens 额度已用完，" % QUOTA_PER_PERIOD) +\
             "续费后重新计算"
+    return True, ""
+
+
+def can_chat_deepseek(uid):
+    """聊天专用的判断：在 can_use_deepseek 之上再加「今天 25 轮」。"""
+    ok, why = can_use_deepseek(uid)
+    if not ok:
+        return False, why
+    if is_chat_limit_hit(uid):
+        return False, ("今天的 %d 轮对话已经用完了，明天自动恢复"
+                       % DAILY_CHAT_LIMIT)
     return True, ""
 
 

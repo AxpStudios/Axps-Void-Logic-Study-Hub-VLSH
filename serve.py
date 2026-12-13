@@ -2661,11 +2661,14 @@ def h_POST_api_chat_send(app, ctx):
     # 交给模型时就有重复内容（之前的做法靠字符串比对去重，内容一样时不可靠）
     history = db_mod.list_chat_messages(sid, limit=tutor.MAX_HISTORY * 2)
 
-    ok, out, meta = tutor.reply(history, text, provider=app._ai_provider(u))
+    ok, out, meta = tutor.reply(history, text, provider=app._chat_provider(u))
     if not ok:
         # 失败了不落库，避免留下一问一空的残片
         return app._err(out or "AI 回复失败", 502)
     app._ai_record(u, meta)
+    # 成功用掉一轮：只记「真的问到 DeepSeek 了」的那种
+    if (meta or {}).get("provider") == "deepseek":
+        billing.add_chat_turn(u.get("id"))
 
     mid = "m_" + secrets.token_hex(8)
     db_mod.insert_chat_message(mid, sid, "user", text)
@@ -2762,7 +2765,7 @@ def h_POST_api_chat_stream(app, ctx):
                 tutor.build_messages(history, text),
                 max_tokens=tutor.MAX_TOKENS,
                 temperature=tutor.TEMPERATURE,
-                provider=app._ai_provider(u)):
+                provider=app._chat_provider(u)):
             if kind == "text":
                 collected.append(piece)
                 if not sse({"t": piece}):
@@ -2792,6 +2795,9 @@ def h_POST_api_chat_stream(app, ctx):
         if not (sess or {}).get("title"):
             title = text[:24] + ("…" if len(text) > 24 else "")
         db_mod.touch_session(sid, title or None)
+        # 真的问到 DeepSeek 了才记一轮（降级到 glm 的不算）
+        if provider_used == "deepseek":
+            billing.add_chat_turn(u.get("id"))
 
     sse({"done": True, "sessionId": sid, "reply": reply,
          "model": provider_used, "error": failed, "notice": notice})
@@ -3731,6 +3737,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         want = want or (ai.load_config().get("default_provider") or "glm")
         provider, _note = billing.pick_provider(u.get("id"), want)
         return provider
+
+    def _chat_provider(self, u):
+        """
+        聊天专用的后端选择：在 _ai_provider 之上再加「今天 25 轮」的限制。
+
+        为什么单独一个方法：摘要、翻译、出题这些工具不该被「25 轮对话」卡住，
+        只限制聊天问答。轮数用完了就退回免费的 glm，聊天不会断。
+        """
+        if not u:
+            return ""
+        want = ((u.get("settings") or {}).get("ai_provider") or "").strip()
+        want = want or (ai.load_config().get("default_provider") or "glm")
+        if want.strip().lower() == "deepseek":
+            ok, _why = billing.can_chat_deepseek(u.get("id"))
+            if not ok:
+                return "glm"
+        return self._ai_provider(u)
 
     def _ai_ready(self, u):
         """

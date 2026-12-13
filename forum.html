@@ -1307,10 +1307,13 @@ vague | adj. 模糊的"></textarea>
       </div>
       <div class="sub-usage" id="subUsage" style="display:none">
         <div class="sub-usage-head">
-          <span>今日用量</span>
+          <span>本月用量</span>
           <span id="subUsageText">0 / 300000 tokens</span>
         </div>
         <div class="sub-bar"><i id="subBar" style="width:0%"></i></div>
+        <div class="sub-usage-head" id="subChatLine" style="margin-top:8px">
+          今日对话 0 / 25 轮
+        </div>
       </div>
       <div class="set-row" style="margin-top:12px">
         <div>
@@ -5956,6 +5959,15 @@ vague | adj. 模糊的"></textarea>
       const bar = $('subBar');
       bar.style.width = pct + '%';
       bar.classList.toggle('full', pct >= 100);
+      // 每天 25 轮对话，单独一行
+      const cl = $('subChatLine');
+      if (cl) {
+        const turns = s.chat_turns || 0;
+        const cap = s.chat_limit || 25;
+        cl.textContent = '今日对话 ' + turns + ' / ' + cap + ' 轮' +
+          (turns >= cap ? '（已用完，明天恢复）' : '');
+        cl.className = 'sub-usage-head' + (turns >= cap ? ' full' : '');
+      }
     } else {
       box.style.display = 'none';
     }

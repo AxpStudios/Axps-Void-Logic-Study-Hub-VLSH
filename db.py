@@ -332,6 +332,16 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     PRIMARY KEY (uid, day)
 );
 
+-- DeepSeek 日对话轮数：单独一张表，不和 ai_usage 的 calls 混。
+-- calls 把摘要/翻译/出题都算进去了，这里的「一轮对话」只算聊天问答。
+CREATE TABLE IF NOT EXISTS ai_chat_turns (
+    uid TEXT NOT NULL,
+    day TEXT NOT NULL,
+    turns INTEGER NOT NULL DEFAULT 0,
+    last_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, day)
+);
+
 -- 月租：一人一行，expires_at 是到期时间（毫秒）。
 -- 过期了就当没开通，不需要定时任务去改状态。
 CREATE TABLE IF NOT EXISTS subscriptions (
