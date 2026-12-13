@@ -323,7 +323,12 @@ def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature):
     """云端 DeepSeek（V4.1-Flash，模型名 deepseek-flash）。
 
     接口和智谱一样是 OpenAI ChatCompletions 格式，差别只在地址、模型名和
-    错误文案。月租用户才走这条路，所以用完要把 usage 记到账上。
+    错误文案。赞助用户才走这条路，所以用完要把 usage 记到账上。
+
+    思考模式要关掉（reasoning_effort=none）：
+      V4.1 默认先「想」一段再答，那些推理 token 也计入 max_tokens 和账单。
+      实测「1+1等于几」开思考要 50 tokens、0.5 秒；关掉只要 6 tokens、0.3 秒，
+      答案质量看不出差别。学习问答不值得为思考付钱。
     """
     model = cfg.get("ds_model") or "deepseek-flash"
     timeout = int(cfg.get("ds_timeout") or 60)
@@ -337,6 +342,7 @@ def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature):
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": False,
+            "reasoning_effort": "none",
         }
         try:
             data = _post_json(url, payload, key, timeout)
@@ -447,10 +453,14 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
 # 只有地址 / 模型名 / 超时不同，由调用方传进来。
 # 为什么不用 requests：项目只依赖标准库，urllib 也能做流式读取。
 
-def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout):
+def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
+                   reasoning_effort=None):
     """
     流式调一个 OpenAI 兼容接口（智谱 / DeepSeek）。
     yield (kind, payload)，kind 是 "text" 或 "error"。
+
+    reasoning_effort: 传 "none" 关掉思考模式（DeepSeek V4.1 支持）。
+      智谱不认这个字段，所以默认 None 就不带，避免被当成非法参数。
     """
     payload = {
         "model": model,
@@ -459,6 +469,8 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout):
         "max_tokens": max_tokens,
         "stream": True,
     }
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Content-Type", "application/json")
@@ -528,12 +540,13 @@ def _stream_glm(cfg, messages, key, max_tokens, temperature):
 
 
 def _stream_deepseek(cfg, messages, key, max_tokens, temperature):
-    """流式调 DeepSeek（月租档）。"""
+    """流式调 DeepSeek（赞助档）。思考模式关掉，理由见 _ask_deepseek。"""
     for piece in _stream_openai(
             cfg.get("ds_base_url") or DEFAULT_CONFIG["ds_base_url"],
             cfg.get("ds_model") or "deepseek-flash",
             key, messages, max_tokens, temperature,
-            int(cfg.get("ds_timeout") or 60)):
+            int(cfg.get("ds_timeout") or 60),
+            reasoning_effort="none"):
         yield piece
 
 
