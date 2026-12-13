@@ -92,6 +92,17 @@ st, r, _ = call("POST", "/api/auth/register",
 TOK = r.get("token")
 check("注册测试账号", bool(TOK), r)
 
+# 这套测试会连着调很多次 AI 工具。免费档每分钟 3 次，跑到后面必撞 429。
+# 开一个月租：月租用户不限频率（按 token 计量），测试才能稳定。
+try:
+    import billing
+    for _k, _v in acct.load_users().items():
+        if _v.get("name") == NAME:
+            billing.grant(_k, days=1, note="selftest_ai_tools")
+            break
+except Exception as _e:
+    print("     [i] 开月租失败:", _e)
+
 db.init()
 TITLE = "导数的几何意义是什么"
 BODY = ("导数是描述函数变化快慢的量。对于函数 y=f(x)，在点 x0 处的导数 f'(x0) "

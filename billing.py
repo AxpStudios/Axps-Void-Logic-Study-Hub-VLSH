@@ -17,6 +17,8 @@ VLSH - 月租与 AI 用量记账
     把用户的正常提问弄挂是大事。
 """
 import datetime
+import json
+import os
 import time
 
 import db
@@ -33,6 +35,38 @@ QUOTA_PER_PERIOD = 300000
 # 免费档每分钟次数（与 ai_summary.RATE_MAX 对应，独立配置便于调整）
 FREE_RATE_MAX = 3
 FREE_RATE_WINDOW = 60
+
+# 收款信息放仓库外面的配置文件里（和 mail_config.json 同级），
+# 这样收款码/微信名不会被提交到 GitHub。
+# db.DATA_DIR 是 <仓库>/data，再上两级才是 <根>（对应当前的 D:\dsh）。
+PAY_FILE = os.path.abspath(os.path.join(db.DATA_DIR, "..", "..", "pay_config.json"))
+
+# 收款码图片同样放仓库外面，避免被 git 提交
+PAY_QR_FILE = os.path.abspath(os.path.join(db.DATA_DIR, "..", "..", "pay-qr.png"))
+
+
+def load_pay():
+    """读收款配置。没有就返回空配置（前端据此提示「联系站长」）。"""
+    default = {"wechat": "", "note": "", "qr": False}
+    try:
+        with open(PAY_FILE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            default.update({k: d.get(k) for k in default if k in d})
+    except Exception:
+        pass
+    return default
+
+
+def save_pay(cfg):
+    """只落盘认识的字段"""
+    keys = ("wechat", "note", "qr")
+    out = {k: cfg[k] for k in keys if k in cfg}
+    os.makedirs(os.path.dirname(PAY_FILE), exist_ok=True)
+    tmp = PAY_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, PAY_FILE)
 
 
 def today():

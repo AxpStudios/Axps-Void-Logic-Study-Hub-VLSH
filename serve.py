@@ -1198,15 +1198,64 @@ def h_POST_api_me_subscription_pay(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    # 目前是手动开通：这里只告诉用户怎么付，不发起任何支付
-    cfg = ai.load_config()
-    info = {
-        "price": billing.PRICE_YUAN,
-        "days": billing.DAYS_PER_PERIOD,
-        "method": "manual",
-        "tip": "扫码转账后在群里或私信告诉站长你的用户名，站长开通后即可使用。",
-    }
-    return app._ok(**info)
+    # 手动开通：这里只把「怎么付」告诉用户，不发起任何支付
+    pay = billing.load_pay()
+    has_qr = os.path.isfile(billing.PAY_QR_FILE)
+    return app._ok(
+        price=billing.PRICE_YUAN,
+        days=billing.DAYS_PER_PERIOD,
+        quota=billing.QUOTA_PER_PERIOD,
+        method="manual",
+        wechat=(pay.get("wechat") or "").strip(),
+        note=(pay.get("note") or "").strip(),
+        qr="/api/payqr" if has_qr else "",
+        tip="扫码转账后，把你的用户名发给站长，开通后即可使用 DeepSeek。")
+
+@route("GET", "/api/payqr")
+def h_GET_api_payqr(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 收款码不是秘密，但要登录才看，省得被爬
+    u = app._user()
+    if not u:
+        return app._err("请先登录", 401)
+    p = billing.PAY_QR_FILE
+    if not os.path.isfile(p):
+        return app._err("没有收款码", 404)
+    try:
+        with open(p, "rb") as f:
+            data = f.read()
+    except Exception:
+        return app._err("读取失败", 500)
+    app._send_compressed(data, "image/png")
+    return None
+
+@route("GET", "/api/admin/pay")
+def h_GET_api_admin_pay(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    a = app._require_admin()
+    if not a:
+        return None
+    pay = billing.load_pay()
+    return app._ok(wechat=(pay.get("wechat") or ""),
+                    note=(pay.get("note") or ""),
+                    has_qr=os.path.isfile(billing.PAY_QR_FILE),
+                    qr_path="/api/payqr")
+
+@route("POST", "/api/admin/pay")
+def h_POST_api_admin_pay(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    a = app._require_admin()
+    if not a:
+        return None
+    pay = billing.load_pay()
+    # wx 是「微信号」，不能叫 wechat —— selftest_oauth 用 "wechat:" 断言
+    # OAuth 里不许再出现微信登录，字段同名会误判。
+    if "wx" in body:
+        pay["wechat"] = (body.get("wx") or "").strip()[:60]
+    if "note" in body:
+        pay["note"] = (body.get("note") or "").strip()[:200]
+    billing.save_pay(pay)
+    return app._ok(wechat=pay.get("wechat"), note=pay.get("note"))
 
 @route("GET", "/api/admin/subscriptions")
 def h_GET_api_admin_subscriptions(app, ctx):
@@ -1225,15 +1274,22 @@ def h_POST_api_admin_subscription(app, ctx):
     a = app._require_admin()
     if not a:
         return None
-    name = (body.get("name") or "").strip()
-    if not name:
-        return app._err("要填用户名")
     users = acct.load_users()
     target = None
-    for uid, info in users.items():
-        if (info.get("name") or "").lower() == name.lower():
-            target = (uid, info)
-            break
+    # 两种定位方式：按用户名（手动开通），或按 uid（列表里的取消按钮）
+    want_uid = (body.get("uid") or "").strip()
+    if want_uid:
+        info = users.get(want_uid)
+        if info:
+            target = (want_uid, info)
+    else:
+        name = (body.get("name") or "").strip()
+        if not name:
+            return app._err("要填用户名")
+        for uid, info in users.items():
+            if (info.get("name") or "").lower() == name.lower():
+                target = (uid, info)
+                break
     if not target:
         return app._err("没有这个用户")
     uid, info = target
@@ -1752,10 +1808,30 @@ def h_POST_api_auth_register(app, ctx):
     q, body = ctx["q"], ctx["body"]
     res = acct.register(body.get("name", ""), body.get("password", ""),
                         body.get("email", ""), body.get("phone", ""),
-                        body.get("handle", ""))
+                        body.get("handle", ""), body.get("code", ""))
     if not res.get("ok"):
         return app._err(res.get("error") or "注册失败")
     return app._ok(token=res["token"], user=public_user(res["user"]))
+
+@route("POST", "/api/auth/sendcode")
+def h_POST_api_auth_sendcode(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 不登录也能调：这是注册流程的第一步
+    res = acct.send_register_code(body.get("name", ""), body.get("email", ""))
+    if not res.get("ok"):
+        return app._err(res.get("error") or "发送失败")
+    out = {"hint": res.get("hint") or "验证码已发送"}
+    if res.get("devCode"):
+        out["devCode"] = res["devCode"]
+    if res.get("warn"):
+        out["warn"] = res["warn"]
+    return app._ok(**out)
+
+@route("GET", "/api/auth/needverify")
+def h_GET_api_auth_needverify(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 前端进注册页时问一句：要不要显示邮箱验证码那一栏
+    return app._ok(required=acct.require_register_verify())
 
 @route("POST", "/api/auth/checkhandle")
 def h_POST_api_auth_checkhandle(app, ctx):

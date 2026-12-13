@@ -118,8 +118,19 @@
         <div class="hint" id="handleHint">别人可以用 @用户码 找到你并登录</div>
       </div>
       <div class="field hidden" id="fContact">
-        <label>邮箱或手机号（二选一，用于找回密码）</label>
+        <label id="contactLabel">邮箱或手机号（二选一，用于找回密码）</label>
         <input id="authContact" type="text" autocomplete="email" placeholder="邮箱或手机号（二选一，用于找回密码）" maxlength="80">
+      </div>
+
+      <!-- 邮箱验证码：只在新注册时出现（/api/auth/needverify 说要不要） -->
+      <div class="field hidden" id="fCode">
+        <label>邮箱验证码</label>
+        <div class="code-row">
+          <input id="authCode" type="text" inputmode="numeric" autocomplete="one-time-code"
+                 placeholder="6 位数字" maxlength="6">
+          <button type="button" class="btn btn-sm" id="btnSendCode">获取验证码</button>
+        </div>
+        <div class="hint" id="codeHint">验证码 10 分钟内有效</div>
       </div>
 
       <label class="rememberRow" id="rememberRow">
@@ -379,6 +390,22 @@
 
   <!-- 回到顶部 -->
   <button class="to-top" id="toTop" title="回到顶部" aria-label="回到顶部" hidden>↑</button>
+
+  <!-- 月租开通 -->
+  <div class="modal-mask" id="subPayModal" hidden>
+    <div class="modal-card glass" style="max-width:400px">
+      <h3 style="margin:0 0 6px">开通月租会员</h3>
+      <div class="set-d" id="paySummary" style="margin-bottom:14px">
+        ¥4.99 / 30 天，每月 30 万 tokens
+      </div>
+      <div id="payQrBox" style="display:none;text-align:center;margin-bottom:12px">
+        <img id="payQr" alt="收款码" style="max-width:200px;border-radius:12px">
+      </div>
+      <div class="hint" id="payWechat" style="display:none"></div>
+      <div class="hint" id="payNote" style="display:none;margin-top:6px"></div>
+      <button class="btn btn-primary" id="btnPayClose" style="width:100%;margin-top:16px">知道了</button>
+    </div>
+  </div>
 
   <!-- 快捷键帮助 -->
   <div class="modal-mask" id="kbHelp" hidden>
@@ -1361,8 +1388,47 @@ vague | adj. 模糊的"></textarea>
       <button data-tab="users">账号</button>
       <button data-tab="moderation">内容治理</button>
       <button data-tab="ai" id="tabAi">AI 设置</button>
+      <button data-tab="members" id="tabMembers">会员</button>
       <button data-tab="security" id="tabSecurity">安全设置</button>
       <button data-tab="logs" id="tabLogs">运行日志</button>
+    </div>
+
+    <!-- 会员：手动开通月租 -->
+    <div class="admin-panel" id="panel-members">
+      <div class="glass" style="padding:16px;margin-bottom:14px">
+        <h4 style="margin:0 0 4px">开通月租</h4>
+        <div class="set-d" style="margin-bottom:12px">
+          ¥<span id="memPrice">4.99</span> / <span id="memDays">30</span> 天，
+          每周期 <span id="memQuota">30 万</span> tokens 的 DeepSeek 额度
+        </div>
+        <div class="mem-form">
+          <input id="memName" type="text" placeholder="用户名（要开通的人）" maxlength="40">
+          <input id="memDaysInput" type="number" min="1" max="3650" value="30" placeholder="天数">
+          <button class="btn btn-sm btn-ai365" id="btnMemGrant">开通 / 续费</button>
+        </div>
+        <div class="hint" id="memHint">续费会在原到期时间上顺延，不浪费剩余天数</div>
+      </div>
+
+      <div class="glass" style="padding:16px">
+        <h4 style="margin:0 0 10px">已开通的会员</h4>
+        <div id="memList" class="mem-list">加载中…</div>
+      </div>
+
+      <div class="glass" style="padding:16px;margin-top:14px">
+        <h4 style="margin:0 0 4px">收款方式</h4>
+        <div class="set-d" style="margin-bottom:12px">
+          填了之后，用户在「设置 → 会员 → 开通」里能看到怎么付钱。
+          收款码图片放 <code id="qrPathHint">D:\dsh\pay-qr.png</code>，刷新即生效。
+        </div>
+        <div class="mem-form">
+          <input id="payWechatInput" type="text" placeholder="微信号（可选）" maxlength="60">
+          <button class="btn btn-sm" id="btnPaySave">保存</button>
+        </div>
+        <input id="payNoteInput" type="text" placeholder="备注，比如「转账请备注用户名」" maxlength="200"
+               style="width:100%;margin-top:8px;padding:8px 11px;border-radius:9px;
+                      border:1px solid rgba(120,140,180,.32);background:rgba(255,255,255,.75)">
+        <div class="hint" id="payHint" style="margin-top:8px"></div>
+      </div>
     </div>
 
     <div class="admin-panel on" id="panel-overview">
@@ -1588,7 +1654,9 @@ vague | adj. 模糊的"></textarea>
     role: '', admin: { tab: 'overview', posts: [], page: 1, pages: 1, q: '', category: 'all' },
     list: { items: [], page: 1, pages: 1, total: 0 },
     filters: { q: '', category: 'all', sort: 'active', tag: '', page: 1 },
-    post: null, editing: null, stats: null, view: 'list'
+    post: null, editing: null, stats: null, view: 'list',
+    needVerify: false,           // 服务端是否要求注册验证码
+    codeTimer: null              // 发码后的倒计时句柄
   };
 
   function toast(text, isErr) {
@@ -5844,10 +5912,32 @@ vague | adj. 模糊的"></textarea>
   }
 
   async function openSubPay() {
+    const m = $('subPayModal');
+    if (!m) return;
+    m.hidden = false;
     const s = state.sub || {};
-    const price = s.price != null ? s.price : 4.99;
-    const days = s.days || 30;
-    toast('扫码转账 ¥' + price + ' 后联系站长开通，' + days + ' 天有效');
+    $('paySummary').textContent =
+      '¥' + (s.price != null ? s.price : 4.99) + ' / ' + (s.days || 30) +
+      ' 天，每周期 ' + fmtTokens(s.quota || 300000) + ' tokens';
+    try {
+      const r = await api('/api/me/subscription/pay', { method: 'POST', body: {} });
+      if (r.ok) {
+        const box = $('payQrBox');
+        if (r.qr) { $('payQr').src = r.qr; box.style.display = ''; }
+        else { box.style.display = 'none'; }
+        const wx = $('payWechat');
+        if (r.wechat) { wx.textContent = '微信：' + r.wechat; wx.style.display = ''; }
+        else { wx.style.display = 'none'; }
+        const nt = $('payNote');
+        if (r.note) { nt.textContent = r.note; nt.style.display = ''; }
+        else { nt.style.display = 'none'; }
+        if (!r.qr && !r.wechat) {
+          $('payQrBox').style.display = 'none';
+          $('payWechat').textContent = '站长还没设置收款方式，请直接联系站长开通';
+          $('payWechat').style.display = '';
+        }
+      }
+    } catch (e) {}
   }
 
   // ---------------------------------------------------------------- auth
@@ -5864,6 +5954,24 @@ vague | adj. 模糊的"></textarea>
     $('fPass2').classList.toggle('hidden', login);
     $('fHandle').classList.toggle('hidden', login);
     $('fContact').classList.toggle('hidden', login);
+    // 验证码栏：只有注册、且服务端要求验证时才显示
+    $('fCode').classList.toggle('hidden', login || !state.needVerify);
+    if (!login) {
+      $('authSub').textContent = state.needVerify
+        ? '注册需要邮箱验证：用户名 + 密码 + 邮箱 + 验证码'
+        : '注册一个账号：用户名 + 密码 + 邮箱或手机号';
+      // 要验证时只收邮箱（手机验证码要走短信通道，暂时没接）
+      if (state.needVerify) {
+        $('contactLabel').textContent = '邮箱（用于验证和找回密码）';
+        $('authContact').placeholder = '你的邮箱';
+        $('authContact').setAttribute('autocomplete', 'email');
+      } else {
+        $('contactLabel').textContent = '邮箱或手机号（二选一，用于找回密码）';
+        $('authContact').placeholder = '邮箱或手机号（二选一，用于找回密码）';
+      }
+    } else {
+      $('authSub').textContent = '登录后即可发帖、留言';
+    }
     if (!login) { $('handleHint').className = 'hint';
       $('handleHint').textContent = '别人可以用 @用户码 找到你并登录'; }
     $('linkSwitch').textContent = login ? '没有账号？注册' : '已有账号？登录';
@@ -5876,6 +5984,67 @@ vague | adj. 模糊的"></textarea>
     $('authPass').setAttribute('autocomplete', login ? 'current-password' : 'new-password');
   }
 
+  // ---- 注册验证码
+  async function loadNeedVerify() {
+    try {
+      const r = await api('/api/auth/needverify');
+      if (r.ok) state.needVerify = !!r.required;
+    } catch (e) {}
+  }
+
+  function startCodeCountdown(sec) {
+    const btn = $('btnSendCode');
+    if (!btn) return;
+    let left = sec;
+    btn.disabled = true;
+    btn.textContent = left + ' 秒后重发';
+    if (state.codeTimer) clearInterval(state.codeTimer);
+    state.codeTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(state.codeTimer);
+        state.codeTimer = null;
+        btn.disabled = false;
+        btn.textContent = '获取验证码';
+      } else {
+        btn.textContent = left + ' 秒后重发';
+      }
+    }, 1000);
+  }
+
+  async function sendCode() {
+    const msg = $('authMsg');
+    const email = ($('authContact').value || '').trim();
+    if (!email) { msg.textContent = '请先填写邮箱'; $('authContact').focus(); return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      msg.textContent = '邮箱格式不正确'; $('authContact').focus(); return;
+    }
+    const btn = $('btnSendCode');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/auth/sendcode', {
+        method: 'POST', body: { name: ($('authName').value || '').trim(), email } });
+      if (!r.ok) {
+        msg.textContent = r.error || '发送失败';
+        btn.disabled = false;
+        return;
+      }
+      msg.classList.remove('ok');
+      $('codeHint').textContent = r.hint || '验证码已发送';
+      $('codeHint').className = 'hint ok';
+      // 邮件通道没配好时后端会把码直接给出来，省得注册不了
+      if (r.devCode) {
+        $('authCode').value = r.devCode;
+        $('codeHint').textContent = '邮件未发出，验证码：' + r.devCode;
+      }
+      if (r.warn) $('codeHint').textContent = r.warn;
+      startCodeCountdown(60);
+    } catch (e) {
+      msg.textContent = '发送失败';
+      btn.disabled = false;
+    }
+  }
+
   async function doAuth() {
     const name = $('authName').value.trim();
     const pass = $('authPass').value;
@@ -5886,12 +6055,25 @@ vague | adj. 模糊的"></textarea>
     if (authMode === 'register') {
       const pass2 = $('authPass2').value;
       const contact = $('authContact').value.trim();
-      if (!contact) { msg.textContent = '请填写邮箱或手机号'; return; }
+      if (!contact) { msg.textContent = '请填写邮箱'; return; }
       if (pass.length < 6) { msg.textContent = '密码至少 6 位'; return; }
       if (pass !== pass2) { msg.textContent = '两次输入的密码不一致'; $('authPass2').focus(); return; }
       const isPhone = /^1[3-9]\d{9}$/.test(contact);
       const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact);
-      if (!isPhone && !isEmail) { msg.textContent = '请输入正确的邮箱或 11 位手机号'; return; }
+      if (!isPhone && !isEmail) { msg.textContent = '请输入正确的邮箱'; return; }
+      // 要验证时只支持邮箱（手机验证码要走短信通道，暂时没接）
+      if (state.needVerify && isPhone) {
+        msg.textContent = '注册需要邮箱验证，请填写邮箱';
+        return;
+      }
+      let codeVal = '';
+      if (state.needVerify) {
+        codeVal = ($('authCode').value || '').trim();
+        if (!/^\d{6}$/.test(codeVal)) {
+          msg.textContent = '请填写 6 位邮箱验证码';
+          $('authCode').focus(); return;
+        }
+      }
       const handle = ($('authHandle').value || '').trim().replace(/^@+/, '');
       if (!handle) { msg.textContent = '请填写用户码（点「随机」自动生成）'; $('authHandle').focus(); return; }
       if (!/^[A-Za-z][A-Za-z0-9_]{3,19}$/.test(handle)) {
@@ -5900,6 +6082,7 @@ vague | adj. 模糊的"></textarea>
       }
       const body = { name, password: pass, handle };
       if (isPhone) body.phone = contact; else body.email = contact;
+      if (codeVal) body.code = codeVal;
       const r = await api('/api/auth/register', { method: 'POST', body });
       if (!r.ok) { msg.textContent = r.error || '注册失败'; return; }
       afterLogin(r);
@@ -6532,13 +6715,15 @@ vague | adj. 模糊的"></textarea>
     state.admin.tab = tab;
     $('adminTabs').querySelectorAll('button').forEach(b =>
       b.classList.toggle('on', b.dataset.tab === tab));
-    ['overview', 'posts', 'replies', 'users', 'moderation', 'ai', 'security', 'logs']
+    ['overview', 'posts', 'replies', 'users', 'moderation', 'ai', 'members',
+     'security', 'logs']
       .forEach(k => $('panel-' + k).classList.toggle('on', k === tab));
     if (tab === 'overview') adminOverview();
     if (tab === 'posts') adminPosts();
     if (tab === 'replies') adminReplies();
     if (tab === 'users') adminUsers();
     if (tab === 'ai') adminAi();
+    if (tab === 'members') adminMembers();
     if (tab === 'security') adminSecurity();
     if (tab === 'logs') {
       adminLogs(true);
@@ -7277,6 +7462,107 @@ vague | adj. 模糊的"></textarea>
     $('btnAiSummary').textContent = 'AI 总结这篇';
   }
 
+  // 后台会员页：手动开通 / 续费 / 取消
+  function fmtDate(ms) {
+    const n = Number(ms) || 0;
+    if (!n) return '—';
+    const d = new Date(n);
+    return d.toLocaleDateString('zh-CN') + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  }
+
+  async function adminMembers() {
+    const box = $('memList');
+    try {
+      const r = await adminApi('/api/admin/subscriptions');
+      if (!r.ok) { box.textContent = r.error || '加载失败'; return; }
+      $('memPrice').textContent = r.price;
+      $('memDays').textContent = r.days;
+      $('memQuota').textContent = fmtTokens(r.quota);
+      loadPaySettings();
+      const items = r.items || [];
+      if (!items.length) {
+        box.innerHTML = '<div class="hint">还没有开通任何会员</div>';
+        return;
+      }
+      const now = Date.now();
+      box.innerHTML = items.map(it => {
+        const alive = Number(it.expires_at) > now;
+        const left = alive
+          ? Math.ceil((Number(it.expires_at) - now) / 86400000) + ' 天后到期'
+          : '已过期';
+        return '<div class="mem-row">' +
+          '<span class="mem-tag ' + (alive ? 'on' : 'off') + '">' +
+          (alive ? '会员' : '过期') + '</span>' +
+          '<span class="mem-who">' + esc(it.uid) + '</span>' +
+          '<span class="mem-exp">' + fmtDate(it.expires_at) + '（' + left + '）</span>' +
+          '<button class="btn btn-sm" data-revoke="' + esc(it.uid) + '">取消</button>' +
+          '</div>';
+      }).join('');
+      box.querySelectorAll('button[data-revoke]').forEach(b => {
+        b.onclick = () => membersRevoke(b.dataset.revoke);
+      });
+    } catch (e) {
+      box.textContent = '加载失败';
+    }
+  }
+
+  async function loadPaySettings() {
+    try {
+      const r = await adminApi('/api/admin/pay');
+      if (!r.ok) return;
+      $('payWechatInput').value = r.wechat || '';
+      $('payNoteInput').value = r.note || '';
+      $('payHint').textContent = r.has_qr
+        ? '收款码已就位'
+        : '还没有收款码图片，放一张到 pay-qr.png 就会显示';
+      $('payHint').className = 'hint' + (r.has_qr ? ' ok' : '');
+    } catch (e) {}
+  }
+
+  async function savePaySettings() {
+    try {
+      const r = await adminApi('/api/admin/pay', {
+        method: 'POST',
+        body: {
+          wx: ($('payWechatInput').value || '').trim(),
+          note: ($('payNoteInput').value || '').trim()
+        } });
+      if (!r.ok) { toast(r.error || '保存失败', true); return; }
+      toast('已保存');
+      loadPaySettings();
+    } catch (e) { toast('保存失败', true); }
+  }
+
+  async function membersGrant() {
+    const name = ($('memName').value || '').trim();
+    const days = parseInt($('memDaysInput').value, 10) || 30;
+    const hint = $('memHint');
+    if (!name) { hint.textContent = '请填写用户名'; $('memName').focus(); return; }
+    try {
+      const r = await adminApi('/api/admin/subscription', {
+        method: 'POST', body: { name, days, action: 'grant' } });
+      if (!r.ok) { hint.textContent = r.error || '开通失败'; return; }
+      hint.textContent = '已为 ' + r.name + ' 开通，到期 ' + fmtDate(r.expires_at);
+      $('memName').value = '';
+      adminMembers();
+    } catch (e) {
+      hint.textContent = '开通失败';
+    }
+  }
+
+  async function membersRevoke(uid) {
+    if (!confirm('确定取消这个会员？取消后立刻失效。')) return;
+    try {
+      const r = await adminApi('/api/admin/subscription', {
+        method: 'POST', body: { uid, action: 'revoke' } });
+      if (!r.ok) { toast(r.error || '取消失败', true); return; }
+      toast('已取消');
+      adminMembers();
+    } catch (e) { toast('取消失败', true); }
+  }
+
   // 后台 AI 设置
   async function adminAi() {
     const r = await api('/api/ai/status');
@@ -7692,6 +7978,7 @@ vague | adj. 模糊的"></textarea>
     $('tabRegister').onclick = () => setAuthMode('register');
     $('linkSwitch').onclick = () => setAuthMode(authMode === 'login' ? 'register' : 'login');
     $('btnAuth').onclick = doAuth;
+    $('btnSendCode').onclick = sendCode;
     ['authName', 'authPass', 'authPass2', 'authContact'].forEach(id => {
       $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doAuth(); } });
     });
@@ -7764,6 +8051,7 @@ vague | adj. 模糊的"></textarea>
     $('btnSettingsBack').onclick = () => show('profile');
     $('btnGoProfile').onclick = openProfile;
     $('btnSubPay').onclick = openSubPay;
+    $('btnPayClose').onclick = () => { $('subPayModal').hidden = true; };
     // 每次进设置页都重新检测一次可用引擎（Ollama 可能刚启动）
     const _origShowSettings = show;
     window.__settingsHook = true;
@@ -7894,6 +8182,8 @@ vague | adj. 模糊的"></textarea>
     };
     $('btnPurge').onclick = purgeForbidden;
     $('btnClearAll').onclick = clearAll;
+    $('btnMemGrant').onclick = membersGrant;
+    $('btnPaySave').onclick = savePaySettings;
 
     $('btnBack').onclick = () => { loadList(); show('list'); };
     $('btnPostReload').onclick = () => { if (state.post) openPost(state.post.id); };
@@ -10231,6 +10521,9 @@ async function openShop() {
 
     // 登录页的第三方按钮。没配 key 的平台由服务端决定不显示。
     loadOAuthProviders();
+    // 先问清楚注册要不要验证码，再决定注册表单长什么样
+    await loadNeedVerify();
+    if (!state.me) setAuthMode(authMode);
 
     const m = /#p=([\w-]+)/.exec(location.hash);
     if (m && state.me) openPost(m[1]);

@@ -42,6 +42,7 @@ DATA_ROOT = os.path.abspath(_ENV_DATA_ROOT) if _ENV_DATA_ROOT else \
 DATA_DIR = os.path.join(DATA_ROOT, "data")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
 RESETS_FILE = os.path.join(DATA_DIR, "resets.json")
+EMAIL_CODES_FILE = os.path.join(DATA_DIR, "email_codes.json")
 ADMINS_FILE = os.path.join(DATA_ROOT, "admins.json")
 MAIL_CONFIG_FILE = os.path.join(DATA_ROOT, "mail_config.json")
 DATA_ROOT_FROM_ENV = bool(_ENV_DATA_ROOT)
@@ -738,8 +739,123 @@ def _by_phone(users, phone):
     return None, None
 
 
+# ---------------------------------------------------------------- 注册验证
+#
+# 为什么要验证：
+#   以前注册不验证，填个邮箱/手机号就能建号。按月租收费之后，
+#   一个人可以开无限小号，每个号都能领免费额度，收费体系形同虚设。
+#
+# 怎么验证：
+#   只做**邮箱验证码**。手机号要走短信通道（要资质、要钱），暂时不做；
+#   所以新注册必须填邮箱，并且收得到验证码。
+#
+# 对老账号：
+#   完全不影响。现在库里有 4 个账号根本没填联系方式，
+#   强制验证会把它们锁死，所以只对「新注册」这一步生效。
+CODE_TTL = 600          # 验证码 10 分钟有效
+CODE_MAX_TRIES = 5      # 最多试 5 次，防止暴力猜
+
+
+def load_email_codes():
+    d = _load(EMAIL_CODES_FILE, {})
+    return d if isinstance(d, dict) else {}
+
+
+def _prune_codes(codes):
+    """丢掉过期的，别让文件无限长"""
+    now = time.time()
+    return {k: v for k, v in codes.items() if (v or {}).get("expires", 0) > now}
+
+
+def send_register_code(name, email):
+    """给注册流程发一个验证码。返回 {ok, hint/devCode}。"""
+    email = (email or "").strip()
+    if not email:
+        return {"ok": False, "error": "请填写邮箱，注册需要邮箱验证"}
+    if not EMAIL_RE.match(email):
+        return {"ok": False, "error": "邮箱格式不正确"}
+
+    with _lock:
+        users = load_users()
+        if _by_email(users, email)[1]:
+            return {"ok": False, "error": "该邮箱已注册"}
+
+        codes = _prune_codes(load_email_codes())
+        # 同一个邮箱 60 秒只能发一次，防止被当短信轰炸机用
+        old = codes.get(email) or {}
+        if old and time.time() - float(old.get("sent", 0)) < 60:
+            wait = int(60 - (time.time() - float(old.get("sent", 0))))
+            return {"ok": False, "error": "发得太频繁，请 %d 秒后再试" % max(1, wait)}
+
+        code = "".join(random.choice(string.digits) for _ in range(6))
+        codes[email] = {
+            "code": code,
+            "name": (name or "").strip(),      # 绑定这次要注册的用户名
+            "expires": time.time() + CODE_TTL,
+            "sent": time.time(),
+            "tries": 0,
+        }
+        _save(EMAIL_CODES_FILE, codes)
+
+    sent, why = _send_mail(
+        email, "VLSH 注册验证码",
+        "你的注册验证码是 %s，%d 分钟内有效。\n如果不是你本人操作，忽略即可。"
+        % (code, CODE_TTL // 60))
+
+    out = {"ok": True, "hint": "验证码已发送到 %s" % email}
+    if not sent:
+        if why in ("not_configured", "no_password", "auth_failed"):
+            # 邮件通道没配好：把码显示给前端，否则谁都注册不了
+            out["devCode"] = code
+            out["warn"] = "邮件通道没配置好，验证码直接显示"
+        else:
+            out["warn"] = "邮件发送失败：" + str(why)
+    return out
+
+
+def verify_register_code(email, code):
+    """校验注册验证码。返回 (ok, 错误文案)。通过后把码作废。"""
+    email = (email or "").strip()
+    code = str(code or "").strip()
+    if not email or not code:
+        return False, "请填写邮箱和验证码"
+    with _lock:
+        codes = _prune_codes(load_email_codes())
+        rec = codes.get(email)
+        if not rec:
+            return False, "验证码已过期，请重新获取"
+        if int(rec.get("tries", 0)) >= CODE_MAX_TRIES:
+            codes.pop(email, None)
+            _save(EMAIL_CODES_FILE, codes)
+            return False, "试错次数太多，请重新获取验证码"
+        if not hmac.compare_digest(str(rec.get("code", "")), code):
+            rec["tries"] = int(rec.get("tries", 0)) + 1
+            codes[email] = rec
+            _save(EMAIL_CODES_FILE, codes)
+            left = CODE_MAX_TRIES - rec["tries"]
+            return False, "验证码不对（还能试 %d 次）" % max(0, left)
+        # 验证通过：立刻作废，一个码只能用一次
+        codes.pop(email, None)
+        _save(EMAIL_CODES_FILE, codes)
+        return True, ""
+
+
+def require_register_verify():
+    """是否强制新注册走邮箱验证。
+
+    留一个环境变量开关：本地调试 / 批量建测试号时可以关掉。
+    ASS_TEST_MODE=1 时自动关闭——几百个自测在跑，不该被验证码卡住。
+    """
+    if os.environ.get("ASS_TEST_MODE") == "1":
+        return False
+    v = os.environ.get("VLSH_REGISTER_VERIFY", "").strip().lower()
+    if v in ("0", "false", "off", "no"):
+        return False
+    return True
+
+
 # ---------------------------------------------------------------- auth
-def register(name, password, email="", phone="", handle=""):
+def register(name, password, email="", phone="", handle="", code=""):
     name = (name or "").strip()
     email = (email or "").strip()
     phone = (phone or "").strip()
@@ -757,6 +873,14 @@ def register(name, password, email="", phone="", handle=""):
         return {"ok": False, "error": "手机号格式不正确（11 位）"}
     if len(password or "") < 6:
         return {"ok": False, "error": "密码至少 6 位"}
+
+    # 新注册必须过邮箱验证码：不然可以无限开小号白嫖免费额度
+    if require_register_verify():
+        if not email:
+            return {"ok": False, "error": "注册需要邮箱验证，请填写邮箱"}
+        okv, errv = verify_register_code(email, code)
+        if not okv:
+            return {"ok": False, "error": errv}
 
     with _lock:
         users = load_users()

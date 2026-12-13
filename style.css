@@ -5243,3 +5243,45 @@
   body.ui-dark .sub-usage-head { color: #9aa8c4; }
   body.ui-dark .sub-badge { background: rgba(90,110,160,.28); color: #a9b8d8; }
   body.ui-dark .sub-bar { background: rgba(90,110,160,.3); }
+
+
+  /* ---------------- 注册验证码 ---------------- */
+  .code-row {
+    display: flex; gap: 8px; align-items: stretch;
+  }
+  .code-row > input { flex: 1 1 auto; min-width: 0; }
+  .code-row > button { flex: none; white-space: nowrap; }
+  .code-row > button:disabled {
+    opacity: .55; cursor: not-allowed;
+  }
+
+
+  /* ---------------- 后台会员页 ---------------- */
+  .mem-form {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  }
+  .mem-form > input {
+    flex: 1 1 160px; min-width: 0;
+    padding: 8px 11px; border-radius: 9px;
+    border: 1px solid rgba(120,140,180,.32);
+    background: rgba(255,255,255,.75); font-size: 13.5px;
+  }
+  .mem-form > input[type="number"] { flex: 0 0 90px; }
+  .mem-list { display: flex; flex-direction: column; gap: 8px; }
+  .mem-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 10px;
+    background: rgba(120,140,180,.09);
+  }
+  .mem-row .mem-who { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 600; }
+  .mem-row .mem-exp { flex: none; font-size: 12.5px; color: var(--ink-faint); }
+  .mem-row .mem-tag {
+    flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px;
+    background: rgba(120,140,180,.18); color: #5b6b8c;
+  }
+  .mem-row .mem-tag.on {
+    background: linear-gradient(135deg,#a06cf0,#7c5cff); color: #fff;
+  }
+  .mem-row .mem-tag.off { background: rgba(200,120,120,.18); color: #b06060; }
+  body.ui-dark .mem-form > input { background: rgba(40,54,84,.65); color: #dfe7f5; }
+  body.ui-dark .mem-row { background: rgba(90,110,160,.16); }
