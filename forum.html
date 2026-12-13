@@ -1497,9 +1497,34 @@ vague | adj. 模糊的"></textarea>
           <button class="btn btn-sm btn-primary" id="btnAiSave">保存设置</button>
         </div>
       </div>
+      <div class="glass" style="padding:16px;margin-top:12px">
+        <div class="t" style="margin-bottom:10px">DeepSeek · 月租会员专用</div>
+        <div class="field">
+          <label>DeepSeek API Key（platform.deepseek.com 申请）</label>
+          <input id="dsKeyInput" type="text" autocomplete="off"
+                 placeholder="粘贴 DeepSeek 的 Key；留空则不修改已保存的">
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>模型</label>
+            <input id="dsModelInput" type="text" placeholder="deepseek-flash">
+          </div>
+          <div class="field">
+            <label>当前状态</label>
+            <div class="s" id="dsKeyHint" style="padding-top:9px">—</div>
+          </div>
+        </div>
+        <div class="msg" id="dsMsg" style="text-align:left"></div>
+        <div class="toolbar-row" style="justify-content:flex-end">
+          <button class="btn btn-sm btn-danger" id="btnDsClearKey">清除 Key</button>
+          <button class="btn btn-sm btn-primary" id="btnDsSave">保存 DeepSeek</button>
+        </div>
+      </div>
       <div class="rule-hint" style="margin-top:12px">
         Key 只存在服务器 <code>&lt;项目根&gt;\..\ai_config.json</code> 里，页面永远拿不到完整 Key（只显示脱敏后的形态）。
         推荐用 <code>glm-4-flash</code>，永久免费；<code>glm-4.5-flash</code> 同样免费，但 2026-01-30 会下线。
+        <br>
+        DeepSeek 只有开通月租的用户能用，每天 30 万 tokens。没填 Key 时，会员会自动退回免费的 GLM。
       </div>
     </div>
 
@@ -7579,6 +7604,45 @@ vague | adj. 模糊的"></textarea>
       ? '当前已配置 ' + r.keyHint + '，留空则不修改'
       : '粘贴智谱 API Key';
     $('aiMsg').textContent = '';
+
+    // DeepSeek（月租档）：单独一套 key，各查各的
+    const dsProv = (r.providers || []).find(p => p.id === 'deepseek') || {};
+    $('dsModelInput').value = dsProv.model || 'deepseek-flash';
+    $('dsKeyHint').textContent = dsProv.available
+      ? '已配置（可用）'
+      : '尚未配置';
+    $('dsKeyHint').className = 's';
+    $('dsKeyInput').value = '';
+    $('dsKeyInput').placeholder = dsProv.available
+      ? '当前已配置，留空则不修改'
+      : '粘贴 DeepSeek API Key';
+    $('dsMsg').textContent = '';
+  }
+
+  async function saveDsSettings() {
+    const msg = $('dsMsg');
+    msg.classList.remove('ok');
+    const body = { ds_model: $('dsModelInput').value.trim() || 'deepseek-flash' };
+    const key = $('dsKeyInput').value.trim();
+    if (key) body.ds_api_key = key;
+    const r = await adminApi('/api/admin/ai', { method: 'POST', body });
+    if (!r.ok) { msg.textContent = r.error || '保存失败'; return; }
+    msg.classList.add('ok');
+    msg.textContent = r.dsKeyHint
+      ? '已保存（DeepSeek Key：' + r.dsKeyHint + '）'
+      : '已保存（DeepSeek Key 仍为空）';
+    $('dsKeyInput').value = '';
+    adminAi();
+  }
+
+  async function clearDsKey() {
+    if (!confirm('清除 DeepSeek Key？清除后会员会退回免费的 GLM。')) return;
+    const r = await adminApi('/api/admin/ai', {
+      method: 'POST', body: { clear_ds_key: true } });
+    if (!r.ok) { $('dsMsg').textContent = r.error || '清除失败'; return; }
+    $('dsMsg').classList.add('ok');
+    $('dsMsg').textContent = 'DeepSeek Key 已清除';
+    adminAi();
   }
 
   async function saveAiSettings() {
@@ -8251,6 +8315,8 @@ vague | adj. 模糊的"></textarea>
     };
     $('btnPreviewSummary').onclick = previewSummary;
     $('btnAiSave').onclick = saveAiSettings;
+    $('btnDsSave').onclick = saveDsSettings;
+    $('btnDsClearKey').onclick = clearDsKey;
     $('btnAiTest').onclick = testAi;
     $('btnAiClearKey').onclick = clearAiKey;
     // ---- 运行日志
