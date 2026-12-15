@@ -403,6 +403,25 @@
       </div>
       <div class="hint" id="payWechat" style="display:none"></div>
       <div class="hint" id="payNote" style="display:none;margin-top:6px"></div>
+
+      <!-- 转完账填这里，站长核对后开通 -->
+      <div class="claim-box" id="claimBox">
+        <div class="claim-title">转完账填一下</div>
+        <div class="claim-row">
+          <input id="claimAmount" type="number" min="0.01" step="0.01"
+                 placeholder="转账金额（元）">
+          <input id="claimTradeNo" type="text" maxlength="40"
+                 placeholder="微信交易单号（可选）">
+        </div>
+        <input id="claimNote" type="text" maxlength="200"
+               placeholder="备注（可选）">
+        <div class="msg" id="claimMsg"></div>
+        <div class="claim-status" id="claimStatus" hidden></div>
+        <div class="toolbar-row" style="justify-content:flex-end">
+          <button class="btn btn-sm btn-primary" id="btnClaimSubmit">提交给站长核对</button>
+        </div>
+      </div>
+
       <button class="btn btn-primary" id="btnPayClose" style="width:100%;margin-top:16px">知道了</button>
     </div>
   </div>
@@ -1415,6 +1434,23 @@ vague | adj. 模糊的"></textarea>
 
     <!-- 赞助：手动记账 -->
     <div class="admin-panel" id="panel-members">
+      <!-- 用户提交的赞助申请：核对微信账单后点通过 / 驳回 -->
+      <div class="glass" style="padding:16px;margin-bottom:14px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+          <h4 style="margin:0">赞助申请</h4>
+          <span class="claim-tag pending" id="claimPendingCount" hidden></span>
+          <div style="flex:1"></div>
+          <select id="claimFilter" class="btn btn-sm"
+                  style="padding:4px 8px;border-radius:8px">
+            <option value="pending">待核对</option>
+            <option value="all">全部</option>
+            <option value="approved">已通过</option>
+            <option value="rejected">已驳回</option>
+          </select>
+        </div>
+        <div id="claimList" class="mem-list">加载中…</div>
+      </div>
+
       <div class="glass" style="padding:16px;margin-bottom:14px">
         <h4 style="margin:0 0 4px">记录一笔赞助</h4>
         <div class="set-d" style="margin-bottom:12px">
@@ -5996,6 +6032,7 @@ vague | adj. 模糊的"></textarea>
     $('paySummary').textContent =
       '金额随意 · 赞助一次永久可用 · 每天 ' + (s.chat_limit || 30) + ' 轮对话、' +
       fmtTokens(s.quota || 5000) + ' tokens';
+    paintClaimStatus(s.claim);
     try {
       const r = await api('/api/me/subscription/pay', { method: 'POST', body: {} });
       if (r.ok) {
@@ -6015,6 +6052,52 @@ vague | adj. 模糊的"></textarea>
         }
       }
     } catch (e) {}
+  }
+
+  // 显示用户最近一条申请的状态
+  function paintClaimStatus(claim) {
+    const box = $('claimStatus');
+    if (!box) return;
+    if (!claim) { box.hidden = true; return; }
+    box.hidden = false;
+    const amt = Number(claim.amount) || 0;
+    const st = claim.status;
+    if (st === 'pending') {
+      box.className = 'claim-status warn';
+      box.textContent = '已提交 ¥' + amt.toFixed(2) +
+        '，等站长核对微信账单。核对通过后自动生效，不用刷新。';
+    } else if (st === 'approved') {
+      box.className = 'claim-status ok';
+      box.textContent = '¥' + amt.toFixed(2) + ' 已通过，你现在可以用 DeepSeek 了。';
+    } else if (st === 'rejected') {
+      box.className = 'claim-status bad';
+      box.textContent = '这条申请被驳回了（' +
+        (claim.note || '金额或单号对不上') + '）。确认后可以重新提交。';
+    } else {
+      box.hidden = true;
+    }
+  }
+
+  async function submitClaim() {
+    const msg = $('claimMsg');
+    msg.classList.remove('ok');
+    const amount = parseFloat($('claimAmount').value);
+    const tradeNo = ($('claimTradeNo').value || '').trim();
+    const note = ($('claimNote').value || '').trim();
+    if (!(amount > 0)) { msg.textContent = '请填写转账金额'; $('claimAmount').focus(); return; }
+    try {
+      const r = await api('/api/me/subscription/claim', {
+        method: 'POST', body: { amount, trade_no: tradeNo, note } });
+      if (!r.ok) { msg.textContent = r.error || '提交失败'; return; }
+      msg.textContent = r.tip || '已提交';
+      msg.classList.add('ok');
+      $('claimAmount').value = '';
+      $('claimTradeNo').value = '';
+      $('claimNote').value = '';
+      loadSubscription();
+    } catch (e) {
+      msg.textContent = '提交失败';
+    }
   }
 
   // ---------------------------------------------------------------- auth
@@ -7552,6 +7635,7 @@ vague | adj. 模糊的"></textarea>
   async function adminMembers() {
     const box = $('memList');
     try {
+      loadClaims();
       const r = await adminApi('/api/admin/subscriptions');
       if (!r.ok) { box.textContent = r.error || '加载失败'; return; }
       $('memQuota').textContent = fmtTokens(r.quota || 5000);
@@ -7580,6 +7664,74 @@ vague | adj. 模糊的"></textarea>
     } catch (e) {
       box.textContent = '加载失败';
     }
+  }
+
+  // 后台：赞助申请列表（用户填的金额 + 交易单号）
+  async function loadClaims() {
+    const box = $('claimList');
+    if (!box) return;
+    const status = $('claimFilter').value || 'pending';
+    try {
+      const r = await adminApi('/api/admin/claims?status=' + encodeURIComponent(status));
+      if (!r.ok) { box.textContent = r.error || '加载失败'; return; }
+      const counts = r.counts || {};
+      const pending = counts.pending || 0;
+      const pc = $('claimPendingCount');
+      if (pc) {
+        pc.hidden = pending <= 0;
+        pc.textContent = pending + ' 条待核对';
+      }
+      const items = r.items || [];
+      if (!items.length) {
+        box.innerHTML = '<div class="hint">' +
+          (status === 'pending' ? '没有待核对的申请' : '没有记录') + '</div>';
+        return;
+      }
+      box.innerHTML = items.map(it => {
+        const st = it.status || 'pending';
+        const tag = st === 'approved' ? '已通过' :
+          st === 'rejected' ? '已驳回' : '待核对';
+        return '<div class="claim-row-admin">' +
+          '<div class="claim-head">' +
+            '<span class="claim-who">' + esc(it.name || '(无名)') + '</span>' +
+            '<span class="claim-amt">¥' + (Number(it.amount) || 0).toFixed(2) + '</span>' +
+            '<span class="claim-tag ' + st + '">' + tag + '</span>' +
+          '</div>' +
+          '<div class="claim-meta">单号：' + (it.trade_no ? esc(it.trade_no) : '(没填)') +
+          ' · ' + fmtDate(it.created_at) + '</div>' +
+          (it.note ? '<div class="claim-meta">备注：' + esc(it.note) + '</div>' : '') +
+          (st === 'pending'
+            ? '<div class="claim-actions">' +
+              '<button class="btn btn-sm btn-primary" data-claim-ok="' + esc(it.id) + '">通过</button>' +
+              '<button class="btn btn-sm" data-claim-no="' + esc(it.id) + '">驳回</button>' +
+              '</div>'
+            : '') +
+          '</div>';
+      }).join('');
+      box.querySelectorAll('button[data-claim-ok]').forEach(b => {
+        b.onclick = () => decideClaim(b.dataset.claimOk, 'approve');
+      });
+      box.querySelectorAll('button[data-claim-no]').forEach(b => {
+        b.onclick = () => decideClaim(b.dataset.claimNo, 'reject');
+      });
+    } catch (e) {
+      box.textContent = '加载失败';
+    }
+  }
+
+  async function decideClaim(id, action) {
+    const isOk = action === 'approve';
+    if (!confirm(isOk
+      ? '确认自己在微信账单里看到了这笔转账？通过后会立刻给他开通 DeepSeek。'
+      : '确定驳回这条申请？')) return;
+    try {
+      const r = await adminApi('/api/admin/claim', {
+        method: 'POST', body: { id, action } });
+      if (!r.ok) { toast(r.error || '操作失败', true); return; }
+      toast(isOk ? '已通过，已为他开通' : '已驳回');
+      loadClaims();
+      adminMembers();
+    } catch (e) { toast('操作失败', true); }
   }
 
   async function loadPaySettings() {
@@ -8174,6 +8326,7 @@ vague | adj. 模糊的"></textarea>
     $('btnGoProfile').onclick = openProfile;
     $('btnSubPay').onclick = openSubPay;
     $('btnPayClose').onclick = () => { $('subPayModal').hidden = true; };
+    $('btnClaimSubmit').onclick = submitClaim;
     // 每次进设置页都重新检测一次可用引擎（站长可能刚填了 DeepSeek key）
     const _origShowSettings = show;
     window.__settingsHook = true;
@@ -8305,6 +8458,7 @@ vague | adj. 模糊的"></textarea>
     $('btnPurge').onclick = purgeForbidden;
     $('btnClearAll').onclick = clearAll;
     $('btnMemGrant').onclick = membersGrant;
+    $('claimFilter').onchange = loadClaims;
     $('btnPaySave').onclick = savePaySettings;
 
     $('btnBack').onclick = () => { loadList(); show('list'); };

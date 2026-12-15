@@ -1210,7 +1210,10 @@ def h_GET_api_me_subscription(app, ctx):
     if not u:
         return None
     # 注意：用户字典里的主键叫 id（不是 uid），见 _require_admin
-    return app._ok(**billing.usage_summary(u.get("id")))
+    data = billing.usage_summary(u.get("id"))
+    # 带上最近一条赞助申请，前端能显示「审核中 / 已通过 / 被驳回」
+    data["claim"] = billing.my_latest_claim(u.get("id"))
+    return app._ok(**data)
 
 @route("POST", "/api/me/subscription/pay")
 def h_POST_api_me_subscription_pay(app, ctx):
@@ -1230,6 +1233,29 @@ def h_POST_api_me_subscription_pay(app, ctx):
         note=(pay.get("note") or "").strip(),
         qr="/api/payqr" if has_qr else "",
         tip="扫码转账任意金额，然后告诉站长你的用户名，开通后即可使用 DeepSeek。")
+
+@route("POST", "/api/me/subscription/claim")
+def h_POST_api_me_subscription_claim(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    u = app._need_user()
+    if not u:
+        return None
+    # 用户转账后自己填：金额 + 微信交易单号（可选）+ 备注
+    ok, res = billing.submit_claim(
+        u.get("id"), u.get("name") or "",
+        body.get("amount"), body.get("trade_no") or "", body.get("note") or "")
+    if not ok:
+        return app._err(res)
+    return app._ok(claim=res, tip="已提交，等站长核对微信账单后开通")
+
+@route("GET", "/api/me/subscription/claim")
+def h_GET_api_me_subscription_claim(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    u = app._need_user()
+    if not u:
+        return None
+    # 只给最近一条，让前端显示「审核中 / 已通过 / 被驳回」
+    return app._ok(claim=billing.my_latest_claim(u.get("id")))
 
 @route("GET", "/api/payqr")
 def h_GET_api_payqr(app, ctx):
@@ -1276,6 +1302,50 @@ def h_POST_api_admin_pay(app, ctx):
         pay["note"] = (body.get("note") or "").strip()[:200]
     billing.save_pay(pay)
     return app._ok(wechat=pay.get("wechat"), note=pay.get("note"))
+
+@route("GET", "/api/admin/claims")
+def h_GET_api_admin_claims(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    a = app._require_admin()
+    if not a:
+        return None
+    status = (q.get("status") or "pending").strip().lower()
+    if status not in ("pending", "approved", "rejected", "all"):
+        status = "pending"
+    try:
+        limit = int(q.get("limit") or 100)
+    except ValueError:
+        limit = 100
+    limit = max(1, min(limit, 500))
+    return app._ok(
+        items=billing.list_claims(status, limit),
+        counts=billing.claim_counts(),
+        status=status)
+
+@route("POST", "/api/admin/claim")
+def h_POST_api_admin_claim(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    a = app._require_admin()
+    if not a:
+        return None
+    cid = (body.get("id") or "").strip()
+    action = (body.get("action") or "").strip().lower()
+    if not cid:
+        return app._err("缺少申请 id")
+    if action == "approve":
+        ok, res = billing.approve_claim(cid, a.get("name") or "")
+        if not ok:
+            return app._err(res)
+        print("   [billing] %s 通过了赞助申请 %s（uid=%s 金额=¥%.2f 累计=¥%.2f）"
+              % (a.get("name"), cid, res.get("uid"), res.get("amount") or 0,
+                 res.get("total") or 0), flush=True)
+        return app._ok(**res)
+    if action == "reject":
+        ok, res = billing.reject_claim(cid, a.get("name") or "")
+        if not ok:
+            return app._err(res)
+        return app._ok(**res)
+    return app._err("action 只能是 approve 或 reject")
 
 @route("GET", "/api/admin/subscriptions")
 def h_GET_api_admin_subscriptions(app, ctx):

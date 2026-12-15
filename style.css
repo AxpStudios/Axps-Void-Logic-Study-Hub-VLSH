@@ -5319,3 +5319,54 @@
     margin-top: 8px; font-size: 12.5px; color: var(--ink-faint);
   }
   body.ui-dark .reward-qr-note { color: #9aa8c4; }
+
+
+  /* ---------------- 赞助申请表单 ---------------- */
+  .claim-box {
+    margin-top: 14px; padding-top: 12px;
+    border-top: 1px dashed rgba(120,140,180,.35);
+  }
+  .claim-title { font-size: 13.5px; font-weight: 650; margin-bottom: 8px; }
+  .claim-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .claim-row > input {
+    flex: 1 1 0; min-width: 0;
+    padding: 8px 11px; border-radius: 9px;
+    border: 1px solid rgba(120,140,180,.32);
+    background: rgba(255,255,255,.75); font-size: 13.5px;
+  }
+  .claim-box > input#claimNote {
+    width: 100%; box-sizing: border-box;
+    padding: 8px 11px; border-radius: 9px;
+    border: 1px solid rgba(120,140,180,.32);
+    background: rgba(255,255,255,.75); font-size: 13.5px;
+  }
+  .claim-status {
+    margin-top: 8px; padding: 8px 11px; border-radius: 9px;
+    font-size: 12.5px; line-height: 1.5;
+    background: rgba(120,140,180,.12);
+  }
+  .claim-status.ok { background: rgba(90,190,120,.16); color: #2f7a4a; }
+  .claim-status.warn { background: rgba(230,180,90,.18); color: #8a6a1f; }
+  .claim-status.bad { background: rgba(230,110,110,.16); color: #a04040; }
+  body.ui-dark .claim-row > input,
+  body.ui-dark .claim-box > input#claimNote {
+    background: rgba(40,54,84,.65); color: #dfe7f5;
+  }
+
+  /* ---------------- 后台申请列表 ---------------- */
+  .claim-row-admin {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 11px 13px; border-radius: 10px;
+    background: rgba(120,140,180,.09); margin-bottom: 8px;
+  }
+  .claim-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .claim-who { font-weight: 650; font-size: 13.5px; }
+  .claim-amt { font-weight: 700; color: var(--ink); }
+  .claim-meta { font-size: 12.5px; color: var(--ink-faint); word-break: break-all; }
+  .claim-tag {
+    padding: 1px 8px; border-radius: 999px; font-size: 11.5px;
+  }
+  .claim-tag.pending { background: rgba(230,180,90,.2); color: #8a6a1f; }
+  .claim-tag.approved { background: rgba(90,190,120,.2); color: #2f7a4a; }
+  .claim-tag.rejected { background: rgba(230,110,110,.2); color: #a04040; }
+  .claim-actions { display: flex; gap: 8px; margin-top: 4px; }

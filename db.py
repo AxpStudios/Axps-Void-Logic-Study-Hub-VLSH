@@ -362,6 +362,27 @@ CREATE TABLE IF NOT EXISTS sponsors (
     created_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0
 );
+
+-- 赞助申请：用户填「金额 + 微信交易单号」提交，站长核对后通过。
+-- status: pending（待核对）/ approved（已通过）/ rejected（已驳回）
+CREATE TABLE IF NOT EXISTS sponsor_claims (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL DEFAULT 0,
+    trade_no TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    decided_at INTEGER NOT NULL DEFAULT 0,
+    decided_by TEXT NOT NULL DEFAULT ''
+);
+
+-- 同一个交易单号只能出现在一条「有效」申请里（待核对或已通过）：
+-- 驳回的可以重新提交（输错了单号还能改）。空单号不管（允许用户不填）。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_claim_trade_no
+    ON sponsor_claims(trade_no)
+    WHERE trade_no != '' AND status != 'rejected';
 """
 
 

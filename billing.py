@@ -189,6 +189,179 @@ def list_sponsors():
         return []
 
 
+# ---------------------------------------------------------------- 赞助申请
+# 用户转账后自己提交「金额 + 微信交易单号」，站长在后台核对微信账单后点通过。
+# 这一步省掉的是「来回问用户名」，核对金额仍然得站长亲自看微信 —— 个人收款码
+# 没有支付回调，这是绕不开的。
+CLAIM_STATUS = ("pending", "approved", "rejected")
+
+
+def _claim_dict(row):
+    if not row:
+        return None
+    d = dict(row)
+    try:
+        d["amount"] = float(d.get("amount") or 0)
+    except (TypeError, ValueError):
+        d["amount"] = 0.0
+    return d
+
+
+def get_claim(cid):
+    if not cid:
+        return None
+    try:
+        conn = db._connect()
+        row = conn.execute(
+            "SELECT * FROM sponsor_claims WHERE id = ?", (cid,)).fetchone()
+        return _claim_dict(row)
+    except Exception:
+        return None
+
+
+def list_claims(status="pending", limit=100):
+    """列赞助申请。status 传 'all' 看全部。"""
+    try:
+        conn = db._connect()
+        if status == "all":
+            rows = conn.execute(
+                "SELECT * FROM sponsor_claims ORDER BY created_at DESC LIMIT ?",
+                (limit,)).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM sponsor_claims WHERE status = ? "
+                "ORDER BY created_at DESC LIMIT ?", (status, limit)).fetchall()
+        return [_claim_dict(r) for r in rows]
+    except Exception:
+        return []
+
+
+def claim_counts():
+    """各状态的条数，后台标签上显示小红点用"""
+    try:
+        conn = db._connect()
+        rows = conn.execute(
+            "SELECT status, COUNT(*) AS n FROM sponsor_claims GROUP BY status"
+        ).fetchall()
+        out = {"pending": 0, "approved": 0, "rejected": 0}
+        for r in rows:
+            if r["status"] in out:
+                out[r["status"]] = int(r["n"] or 0)
+        return out
+    except Exception:
+        return {"pending": 0, "approved": 0, "rejected": 0}
+
+
+def submit_claim(uid, name, amount, trade_no="", note=""):
+    """用户提交一条赞助申请。返回 (ok, 结果或错误文案)。
+
+    校验：
+      - 金额必须 > 0（金额随意，但不填或填 0 没意义）
+      - 单号是 0-40 字，可留空
+      - 单号不能和已有「待核对/已通过」的申请重复（防一张截图反复领）
+      - 同一用户同时只能有一条待核对的申请（避免刷屏）
+    """
+    if not uid:
+        return False, "请先登录"
+    try:
+        amt = float(amount or 0)
+    except (TypeError, ValueError):
+        amt = 0.0
+    if amt <= 0:
+        return False, "金额要大于 0"
+    if amt > 100000:
+        return False, "金额太大了，确认一下是不是填错了"
+    trade_no = (trade_no or "").strip()
+    if len(trade_no) > 40:
+        trade_no = trade_no[:40]
+
+    conn = db._connect()
+    try:
+        # 同一用户已有待核对的申请 → 不让他重复提交
+        row = conn.execute(
+            "SELECT id FROM sponsor_claims WHERE uid = ? AND status = 'pending'",
+            (uid,)).fetchone()
+        if row:
+            return False, "你已经有一条申请在等站长核对，不用重复提交"
+
+        if trade_no:
+            dup = conn.execute(
+                "SELECT id, uid FROM sponsor_claims WHERE trade_no = ? "
+                "AND status != 'rejected'", (trade_no,)).fetchone()
+            if dup:
+                return False, "这个交易单号已经提交过了"
+
+        cid = "sc_" + os.urandom(8).hex()
+        now = now_ms()
+        conn.execute(
+            "INSERT INTO sponsor_claims (id, uid, name, amount, trade_no, note, "
+            "status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+            (cid, uid, (name or "").strip()[:40], amt, trade_no,
+             (note or "").strip()[:200], now))
+        return True, {"id": cid, "amount": amt}
+    except Exception as e:
+        return False, "提交失败：%s" % str(e)[:60]
+
+
+def approve_claim(cid, who=""):
+    """站长通过一条申请：记账 + 标记已通过。返回 (ok, 结果或错误)。"""
+    claim = get_claim(cid)
+    if not claim:
+        return False, "没有这条申请"
+    if claim.get("status") != "pending":
+        return False, "这条申请已经处理过了"
+    conn = db._connect()
+    try:
+        # 先标记状态（带上 status='pending' 条件，防并发重复处理）
+        cur = conn.execute(
+            "UPDATE sponsor_claims SET status = 'approved', decided_at = ?, "
+            "decided_by = ? WHERE id = ? AND status = 'pending'",
+            (now_ms(), (who or "")[:40], cid))
+        if cur.rowcount == 0:
+            return False, "这条申请已经被处理过了"
+        # 再记一笔赞助（金额进累计）
+        total = grant(claim.get("uid"), amount=claim.get("amount") or 0,
+                      note="申请 %s" % cid)
+        return True, {"id": cid, "uid": claim.get("uid"),
+                      "amount": claim.get("amount"), "total": total}
+    except Exception as e:
+        return False, "通过失败：%s" % str(e)[:60]
+
+
+def reject_claim(cid, who=""):
+    """驳回一条申请"""
+    claim = get_claim(cid)
+    if not claim:
+        return False, "没有这条申请"
+    if claim.get("status") != "pending":
+        return False, "这条申请已经处理过了"
+    conn = db._connect()
+    try:
+        cur = conn.execute(
+            "UPDATE sponsor_claims SET status = 'rejected', decided_at = ?, "
+            "decided_by = ? WHERE id = ? AND status = 'pending'",
+            (now_ms(), (who or "")[:40], cid))
+        if cur.rowcount == 0:
+            return False, "这条申请已经被处理过了"
+        return True, {"id": cid}
+    except Exception as e:
+        return False, "驳回失败：%s" % str(e)[:60]
+
+
+def my_latest_claim(uid):
+    """这个用户最近一条申请（前端显示状态用）"""
+    if not uid:
+        return None
+    try:
+        conn = db._connect()
+        row = conn.execute(
+            "SELECT * FROM sponsor_claims WHERE uid = ? "
+            "ORDER BY created_at DESC LIMIT 1", (uid,)).fetchone()
+        return _claim_dict(row)
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------- 对话轮数
 def chat_turns_today(uid):
     """今天已经问了几轮 DeepSeek 对话"""
