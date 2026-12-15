@@ -298,9 +298,44 @@ def submit_claim(uid, name, amount, trade_no="", note=""):
             "status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
             (cid, uid, (name or "").strip()[:40], amt, trade_no,
              (note or "").strip()[:200], now))
+        _notify_owner_claim(cid, (name or "").strip()[:40], amt, trade_no,
+                            (note or "").strip()[:200])
         return True, {"id": cid, "amount": amt}
     except Exception as e:
         return False, "提交失败：%s" % str(e)[:60]
+
+
+def _notify_owner_claim(cid, name, amount, trade_no, note):
+    """用户提交赞助申请后，给站长邮箱发一封通知。
+
+    失败不影响用户提交 —— 通知是附加功能，邮件挂了不能让用户白填。
+    """
+    try:
+        import accounts
+        to_addr = ""
+        try:
+            cfg = accounts._load(accounts.MAIL_CONFIG_FILE, None) or {}
+            to_addr = (cfg.get("to") or cfg.get("user") or "").strip()
+        except Exception:
+            pass
+        if not to_addr:
+            return False
+        body = (
+            "VLSH 收到一条新的赞助申请，请去后台核对微信账单。\n\n"
+            "用户：%s\n"
+            "金额：¥%.2f\n"
+            "交易单号：%s\n"
+            "备注：%s\n"
+            "申请号：%s\n\n"
+            "核对后到 后台 → 会员 → 赞助申请 里点「通过」或「驳回」。\n"
+            % (name or "(没填)", amount or 0,
+               trade_no or "(没填)", note or "(没填)", cid)
+        )
+        accounts._send_mail(to_addr, "VLSH 有新的赞助申请：%s ¥%.2f"
+                            % (name or "(没填)", amount or 0), body)
+        return True
+    except Exception:
+        return False
 
 
 def approve_claim(cid, who=""):
