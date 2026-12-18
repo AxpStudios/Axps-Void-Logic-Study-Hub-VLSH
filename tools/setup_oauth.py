@@ -52,9 +52,13 @@ def detect_base():
     猜站点对外地址。
 
     本机固定 8921；frp 的域名端口我不知道，所以让用户确认。
+    主节点是 HK（xg-2.frp.one:47419）——比 UK 快一个数量级。
+    另外两个节点（UK / LT）也能用，回调地址各自指向自己。
     """
     cands = [
+        "http://xg-2.frp.one:47419",
         "http://uk.frp.one:23282",
+        "http://ltw.frp.one:46975",
         "http://127.0.0.1:8921",
     ]
     return cands
@@ -120,7 +124,7 @@ def main():
     for i, c in enumerate(detect_base(), 1):
         print("    %d) %s" % (i, c))
     print("    或直接输入其它地址")
-    base = ask("地址", cur.get("baseUrl") or "http://uk.frp.one:23282")
+    base = ask("地址", cur.get("baseUrl") or "http://xg-2.frp.one:47419")
     base = base.rstrip("/")
     if not base.startswith("http"):
         base = "http://" + base
