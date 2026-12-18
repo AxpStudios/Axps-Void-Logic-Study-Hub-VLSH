@@ -193,9 +193,10 @@ def build_messages(history, user_message):
     return msgs
 
 
-def reply(history, user_message, api_key=None, provider=None):
+def reply(history, user_message, api_key=None, provider=None, web_search=False):
     """history: [{"role": "user"/"assistant", "content": "..."}]（旧 -> 新）
 
+    web_search=True 时让 DeepSeek 可以联网搜索（模型自判要不要搜）。
     返回 (ok, text_or_error, meta)
     """
     user_message = _clean(user_message)
@@ -207,7 +208,7 @@ def reply(history, user_message, api_key=None, provider=None):
     # 对话要长一点，但不设成无上限，避免单次回太久
     ok, out, meta = ai.ask_msgs(msgs, api_key=api_key, max_tokens=MAX_TOKENS,
                                 temperature=TEMPERATURE, retries=1,
-                                provider=provider)
+                                provider=provider, web_search=web_search)
     if ok:
         out = clean_reply(out)
     return ok, out, meta

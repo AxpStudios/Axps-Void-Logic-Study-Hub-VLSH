@@ -319,7 +319,8 @@ def _ask_glm(cfg, messages, key, retries, max_tokens, temperature):
     return False, last_err or "调用失败", None
 
 
-def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature):
+def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature,
+                  web_search=False):
     """云端 DeepSeek（V4.1-Flash，模型名 deepseek-flash）。
 
     接口和智谱一样是 OpenAI ChatCompletions 格式，差别只在地址、模型名和
@@ -329,6 +330,10 @@ def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature):
       V4.1 默认先「想」一段再答，那些推理 token 也计入 max_tokens 和账单。
       实测「1+1等于几」开思考要 50 tokens、0.5 秒；关掉只要 6 tokens、0.3 秒，
       答案质量看不出差别。学习问答不值得为思考付钱。
+
+    web_search=True 时带上 deepseek_web_search 服务端工具：模型会自己判断
+    要不要搜，搜完带来源引用。一次搜索会让 prompt 涨到几千 tokens，所以
+    只在用户明确勾选了「联网搜索」时才开。
     """
     model = cfg.get("ds_model") or "deepseek-flash"
     timeout = int(cfg.get("ds_timeout") or 60)
@@ -344,6 +349,8 @@ def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature):
             "stream": False,
             "reasoning_effort": "none",
         }
+        if web_search:
+            payload["tools"] = [{"type": "deepseek_web_search"}]
         try:
             data = _post_json(url, payload, key, timeout)
             choices = data.get("choices") or []
@@ -387,7 +394,7 @@ def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature):
 
 
 def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
-             provider=None):
+             provider=None, web_search=False):
     """
     多轮：直接给完整 messages 列表，返回 (ok, text_or_error, meta)
 
@@ -398,6 +405,9 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
       None        → 用配置里的 default_provider
       "glm"       → 强制用云端智谱（免费档，所有登录用户可用）
       "deepseek"  → 强制用云端 DeepSeek（月租档，deepseek-flash）
+
+    web_search=True 时给 DeepSeek 带上 deepseek_web_search 工具（模型自判要不要搜）。
+    智谱没有这个能力，传了会被忽略。
 
     返回的 meta 里带 provider 字段，调用方可以知道实际用了哪个后端。
     """
@@ -425,7 +435,8 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
                 return ok0, text0, meta0
             return False, "站长还没有配置 DeepSeek 的 Key", None
         ok, text, meta = _ask_deepseek(cfg, messages, ds_key, retries,
-                                       max_tokens, temperature)
+                                       max_tokens, temperature,
+                                       web_search=web_search)
         if ok:
             return True, text, meta
         # DeepSeek 挂了就降级到免费的智谱，别让月租用户白白失败
@@ -454,13 +465,14 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
 # 为什么不用 requests：项目只依赖标准库，urllib 也能做流式读取。
 
 def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
-                   reasoning_effort=None):
+                   reasoning_effort=None, web_search=False):
     """
     流式调一个 OpenAI 兼容接口（智谱 / DeepSeek）。
     yield (kind, payload)，kind 是 "text" 或 "error"。
 
     reasoning_effort: 传 "none" 关掉思考模式（DeepSeek V4.1 支持）。
       智谱不认这个字段，所以默认 None 就不带，避免被当成非法参数。
+    web_search: DeepSeek 的 deepseek_web_search 服务端工具，智谱不用。
     """
     payload = {
         "model": model,
@@ -471,6 +483,8 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
     }
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+    if web_search:
+        payload["tools"] = [{"type": "deepseek_web_search"}]
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Content-Type", "application/json")
@@ -539,18 +553,20 @@ def _stream_glm(cfg, messages, key, max_tokens, temperature):
         yield piece
 
 
-def _stream_deepseek(cfg, messages, key, max_tokens, temperature):
+def _stream_deepseek(cfg, messages, key, max_tokens, temperature,
+                     web_search=False):
     """流式调 DeepSeek（赞助档）。思考模式关掉，理由见 _ask_deepseek。"""
     for piece in _stream_openai(
             cfg.get("ds_base_url") or DEFAULT_CONFIG["ds_base_url"],
             cfg.get("ds_model") or "deepseek-flash",
             key, messages, max_tokens, temperature,
             int(cfg.get("ds_timeout") or 60),
-            reasoning_effort="none"):
+            reasoning_effort="none", web_search=web_search):
         yield piece
 
 
-def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None):
+def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
+                    web_search=False):
     """
     流式版本：yield (kind, payload)，kind 是 "text" / "error" / "done"。
 
@@ -578,7 +594,8 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None):
         got_text = False
         err = ""
         for kind, piece in _stream_deepseek(cfg, messages, ds_key,
-                                            max_tokens, temperature):
+                                            max_tokens, temperature,
+                                            web_search=web_search):
             if kind == "text":
                 got_text = True
                 yield ("text", piece)

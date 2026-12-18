@@ -29,6 +29,10 @@ DAILY_TOKEN_LIMIT = 5000
 # 和 token 上限是两道独立的闸：谁先到谁生效。
 DAILY_CHAT_LIMIT = 30
 
+# 赞助用户每天最多联网搜索几次（自然日）。
+# 一次搜索会把 prompt 涨到几千 tokens，不限次会把 5000 额度瞬间烧光。
+DAILY_SEARCH_LIMIT = 10
+
 # 免费档每分钟次数（与 ai_summary.RATE_MAX 对应，独立配置便于调整）
 FREE_RATE_MAX = 3
 FREE_RATE_WINDOW = 60
@@ -438,6 +442,47 @@ def is_chat_limit_hit(uid):
     return chat_turns_today(uid) >= DAILY_CHAT_LIMIT
 
 
+# ---------------------------------------------------------------- 联网搜索次数
+def search_used_today(uid):
+    """今天已经用了几次联网搜索"""
+    if not uid:
+        return 0
+    try:
+        conn = db._connect()
+        row = conn.execute(
+            "SELECT used FROM ai_web_searches WHERE uid = ? AND day = ?",
+            (uid, today())).fetchone()
+        return int(row["used"] or 0) if row else 0
+    except Exception:
+        return 0
+
+
+def add_search(uid, n=1):
+    """记一次联网搜索。异常吞掉，别影响正常对话。"""
+    if not uid:
+        return
+    try:
+        conn = db._connect()
+        conn.execute(
+            "INSERT INTO ai_web_searches (uid, day, used, last_at) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(uid, day) DO UPDATE SET "
+            "used = used + excluded.used, last_at = excluded.last_at",
+            (uid, today(), max(0, int(n)), now_ms()))
+    except Exception:
+        pass
+
+
+def search_remaining(uid):
+    """今天还能联网搜索几次"""
+    return max(0, DAILY_SEARCH_LIMIT - search_used_today(uid))
+
+
+def is_search_limit_hit(uid):
+    """今天的联网搜索次数是不是用完了"""
+    return search_used_today(uid) >= DAILY_SEARCH_LIMIT
+
+
 # ---------------------------------------------------------------- 用量
 def add_usage(uid, prompt_tokens=0, completion_tokens=0, calls=1):
     """累加当天的用量。任何异常都吞掉——记账不能拖垮 AI 调用。"""
@@ -510,6 +555,11 @@ def usage_summary(uid):
         "chat_limit": DAILY_CHAT_LIMIT,
         "chat_remaining": chat_remaining(uid),
         "chat_exhausted": active and not owner and is_chat_limit_hit(uid),
+        # 今天的联网搜索次数（站长不限）
+        "search_used": search_used_today(uid),
+        "search_limit": DAILY_SEARCH_LIMIT,
+        "search_remaining": search_remaining(uid),
+        "search_exhausted": active and not owner and is_search_limit_hit(uid),
         "free_model": "glm-4-flash",
         "paid_model": "deepseek-flash",
         "free_rate_max": FREE_RATE_MAX,

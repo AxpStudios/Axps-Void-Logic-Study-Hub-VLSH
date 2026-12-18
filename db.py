@@ -342,6 +342,16 @@ CREATE TABLE IF NOT EXISTS ai_chat_turns (
     PRIMARY KEY (uid, day)
 );
 
+-- 每日联网搜索次数：赞助用户每天最多 10 次。
+-- 搜索会把 prompt 涨到几千 tokens，单独限次免得把额度烧光。
+CREATE TABLE IF NOT EXISTS ai_web_searches (
+    uid TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    last_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, day)
+);
+
 -- 月租：一人一行，expires_at 是到期时间（毫秒）。
 -- 过期了就当没开通，不需要定时任务去改状态。
 CREATE TABLE IF NOT EXISTS subscriptions (

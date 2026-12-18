@@ -1147,6 +1147,35 @@ def h_GET_api_me_stats(app, ctx):
         "SELECT COUNT(*) FROM replies WHERE uid=?", (u["id"],)).fetchone()[0]
     return app._ok(postCount=n_posts, replyCount=n_replies)
 
+@route("GET", "/api/about")
+def h_GET_api_about(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 关于页：把仓库里的 README 原文给前端渲染（markdown）。
+    # README 在静态白名单之外（.md 不放行），所以走这个接口读。
+    # 不要求登录：关于页是公开信息。
+    lang = (q.get("lang") or "").strip().lower()
+    if lang in ("zh", "zh-cn", "cn"):
+        fn = "README.zh-CN.md"
+    else:
+        fn = "README.md"
+    p = os.path.join(WEB_DIR, fn)
+    if not os.path.isfile(p):
+        p = os.path.join(WEB_DIR, "README.md")
+    if not os.path.isfile(p):
+        return app._ok(readme="", lang=lang or "en",
+                       name="Axp's Void Logic Study Hub (VLSH)",
+                       repo="https://github.com/AxpStudios/Axps-Void-Logic-Study-Hub-VLSH")
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            txt = f.read()
+    except Exception:
+        return app._err("读取 README 失败", 500)
+    if len(txt) > 60000:
+        txt = txt[:60000]
+    return app._ok(readme=txt, lang=lang or "en",
+                    name="Axp's Void Logic Study Hub (VLSH)",
+                    repo="https://github.com/AxpStudios/Axps-Void-Logic-Study-Hub-VLSH")
+
 @route("GET", "/api/ai/status")
 def h_GET_api_ai_status(app, ctx):
     q, body = ctx["q"], ctx["body"]
@@ -2731,14 +2760,24 @@ def h_POST_api_chat_send(app, ctx):
     # 交给模型时就有重复内容（之前的做法靠字符串比对去重，内容一样时不可靠）
     history = db_mod.list_chat_messages(sid, limit=tutor.MAX_HISTORY * 2)
 
-    ok, out, meta = tutor.reply(history, text, provider=app._chat_provider(u))
+    # 联网搜索：只有赞助用户（或站长）能开，且每天 10 次
+    ws_on, ws_err = app._web_search_gate(u, body)
+    if ws_err:
+        return app._err(ws_err, 429)
+
+    ok, out, meta = tutor.reply(history, text,
+                                provider=app._chat_provider(u, web_search=ws_on),
+                                web_search=ws_on)
     if not ok:
         # 失败了不落库，避免留下一问一空的残片
         return app._err(out or "AI 回复失败", 502)
-    app._ai_record(u, meta)
+    app._ai_record(u, meta, skip_tokens=ws_on)
     # 成功用掉一轮：只记「真的问到 DeepSeek 了」的那种
     if (meta or {}).get("provider") == "deepseek":
         billing.add_chat_turn(u.get("id"))
+    # 用掉一次联网搜索
+    if ws_on and (meta or {}).get("provider") == "deepseek":
+        billing.add_search(u.get("id"))
 
     mid = "m_" + secrets.token_hex(8)
     db_mod.insert_chat_message(mid, sid, "user", text)
@@ -2792,6 +2831,11 @@ def h_POST_api_chat_stream(app, ctx):
     history = db_mod.list_chat_messages(
         sid, limit=tutor.MAX_HISTORY * 2)
 
+    # 联网搜索：和 /api/chat/send 同样的规则（赞助才开、每天 10 次）
+    ws_on, ws_err = app._web_search_gate(u, body)
+    if ws_err:
+        return app._err(ws_err, 429)
+
     # ---- 先把响应头写出去，之后就是流
     app.send_response(200)
     app.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -2835,7 +2879,8 @@ def h_POST_api_chat_stream(app, ctx):
                 tutor.build_messages(history, text),
                 max_tokens=tutor.MAX_TOKENS,
                 temperature=tutor.TEMPERATURE,
-                provider=app._chat_provider(u)):
+                provider=app._chat_provider(u, web_search=ws_on),
+                web_search=ws_on):
             if kind == "text":
                 collected.append(piece)
                 if not sse({"t": piece}):
@@ -2868,6 +2913,9 @@ def h_POST_api_chat_stream(app, ctx):
         # 真的问到 DeepSeek 了才记一轮（降级到 glm 的不算）
         if provider_used == "deepseek":
             billing.add_chat_turn(u.get("id"))
+        # 用掉一次联网搜索
+        if ws_on and provider_used == "deepseek":
+            billing.add_search(u.get("id"))
 
     sse({"done": True, "sessionId": sid, "reply": reply,
          "model": provider_used, "error": failed, "notice": notice})
@@ -3808,15 +3856,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         provider, _note = billing.pick_provider(u.get("id"), want)
         return provider
 
-    def _chat_provider(self, u):
+    def _chat_provider(self, u, web_search=False):
         """
         聊天专用的后端选择：在 _ai_provider 之上再加「今天 25 轮」的限制。
 
         为什么单独一个方法：摘要、翻译、出题这些工具不该被「25 轮对话」卡住，
         只限制聊天问答。轮数用完了就退回免费的 glm，聊天不会断。
+
+        web_search=True 时强制走 DeepSeek —— 联网搜索只有它支持（智谱没有）。
+        前提是 _web_search_gate 已经确认用户有赞助 / 是站长。
         """
         if not u:
             return ""
+        if web_search:
+            return "deepseek"
         want = ((u.get("settings") or {}).get("ai_provider") or "").strip()
         want = want or (ai.load_config().get("default_provider") or "glm")
         if want.strip().lower() == "deepseek":
@@ -3824,6 +3877,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not ok:
                 return "glm"
         return self._ai_provider(u)
+
+    def _web_search_gate(self, u, body):
+        """判断这次请求能不能开联网搜索。返回 (能不能开, 错误文案)。
+
+        规则：
+          - 没勾选 → 不开（默认）
+          - 勾了但要先看权限：只有赞助用户/站长能用（免费用户是智谱，没有这个能力）
+          - 每天最多 10 次，用完返回 429
+          - 实际用不掉不算数：只有真的走 DeepSeek 并成功了才计数
+        """
+        want = bool(body.get("web_search"))
+        if not want:
+            return False, ""
+        if not billing.is_active(u.get("id")):
+            return False, "联网搜索需要先赞助（或联系站长）"
+        if billing.is_search_limit_hit(u.get("id")):
+            return False, ("今天的联网搜索次数用完了（每天 %d 次），明天自动恢复"
+                           % billing.DAILY_SEARCH_LIMIT)
+        return True, ""
 
     def _ai_ready(self, u):
         """
@@ -3837,17 +3909,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return False, ("站长还没有配置 DeepSeek 的 Key。可以先切到免费的「GLM 云端」继续用。")
         return False, "还没有配置智谱 API Key，请站长在后台「AI 设置」里填写"
 
-    def _ai_record(self, u, meta):
+    def _ai_record(self, u, meta, skip_tokens=False):
         """把这次调用消耗的 token 记到当天账上。
 
         没有 usage 字段（比如从缓存返回）就只记一次调用次数，
         绝不因为记账失败影响正常返回。
+
+        skip_tokens=True 时不记 token（联网搜索单独算次数、不占额度）。
         """
         if not u:
             return
         try:
             p, c = billing.extract_usage(meta)
-            billing.add_usage(u.get("id"), p, c, 1)
+            if skip_tokens:
+                billing.add_usage(u.get("id"), 0, 0, 1)
+            else:
+                billing.add_usage(u.get("id"), p, c, 1)
         except Exception:
             pass
 

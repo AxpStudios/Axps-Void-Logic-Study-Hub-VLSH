@@ -697,7 +697,14 @@
           <textarea id="chatInput" placeholder="问点学习相关的：讲概念、解题、看代码、怎么学…（Enter 发送，Shift+Enter 换行）"></textarea>
           <button class="btn btn-primary" id="btnChatSend" style="height:52px;min-width:76px">发送</button>
         </div>
-        <div class="chat-hint">只聊学习和研究。闲聊、游戏娱乐会被拒绝。（Enter 发送，Ctrl/⌘/Shift + Enter 换行）</div>
+        <div class="chat-hint" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label class="chat-websearch" id="webSearchLab">
+            <input type="checkbox" id="chatWebSearch">
+            <span>联网搜索</span>
+            <span class="chat-websearch-count" id="webSearchCount"></span>
+          </label>
+          <span>只聊学习和研究。闲聊、游戏娱乐会被拒绝。（Enter 发送，Ctrl/⌘/Shift + Enter 换行）</span>
+        </div>
       </div>
     </div>
   </section>
@@ -1408,8 +1415,29 @@ vague | adj. 模糊的"></textarea>
         </div>
         <button class="btn btn-sm btn-ghost" id="btnLogout2">退出</button>
       </div>
+      <div class="set-row">
+        <div>
+          <div class="set-t">关于</div>
+          <div class="set-d">项目介绍、技术栈与部署说明（README）</div>
+        </div>
+        <button class="btn btn-sm" id="btnAbout">查看</button>
+      </div>
     </div>
   </section>
+
+  <!-- 关于：README 弹窗 -->
+  <div class="modal-mask" id="aboutModal" hidden>
+    <div class="modal-card glass about-card">
+      <div class="about-head">
+        <h3 style="margin:0">关于</h3>
+        <button class="btn btn-sm" id="btnAboutClose">关闭</button>
+      </div>
+      <div class="about-body" id="aboutBody">加载中…</div>
+      <div class="about-foot">
+        <a id="aboutRepo" target="_blank" rel="noopener">GitHub 仓库</a>
+      </div>
+    </div>
+  </div>
 
   <!-- 后台 -->
   <section class="view" id="view-admin">
@@ -6024,6 +6052,29 @@ vague | adj. 模糊的"></textarea>
     } catch (e) {}
   }
 
+  // 关于页：拉 README 原文，用 renderMarkdown 渲染
+  async function openAbout() {
+    const m = $('aboutModal');
+    if (!m) return;
+    m.hidden = false;
+    const body = $('aboutBody');
+    body.innerHTML = '<div class="empty">加载中…</div>';
+    try {
+      const r = await api('/api/about?lang=zh');
+      if (!r.ok) { body.textContent = r.error || '加载失败'; return; }
+      if (r.repo) {
+        const a = $('aboutRepo');
+        if (a) { a.href = r.repo; a.textContent = r.repo; }
+      }
+      if (!r.readme) { body.textContent = '没有找到 README'; return; }
+      body.innerHTML = renderMarkdown(r.readme);
+      bindMarkdown(body);
+      try { katexReady(); } catch (e) {}
+    } catch (e) {
+      body.textContent = '加载失败';
+    }
+  }
+
   async function openSubPay() {
     const m = $('subPayModal');
     if (!m) return;
@@ -8043,7 +8094,42 @@ vague | adj. 模糊的"></textarea>
       if (target) await openSession(target);
       chat.loaded = true;
     }
+    // 刷新增的联网搜索开关状态（剩余次数 / 能不能用）
+    refreshWebSearchToggle();
     setTimeout(() => { const i = $('chatInput'); if (i) i.focus(); }, 120);
+  }
+
+  // 联网搜索开关：只有赞助用户（或站长）能用，每天 10 次
+  async function refreshWebSearchToggle() {
+    const lab = $('webSearchLab');
+    const cb = $('chatWebSearch');
+    if (!lab || !cb) return;
+    let s = state.sub;
+    if (!s) {
+      try {
+        const r = await api('/api/me/subscription');
+        if (r.ok) { s = r; state.sub = r; }
+      } catch (e) {}
+    }
+    if (!s) return;
+    const paid = !!s.paid;
+    const left = s.search_remaining != null ? s.search_remaining : 0;
+    const limit = s.search_limit || 10;
+    cb.disabled = !paid || left <= 0;
+    if (!paid) {
+      cb.checked = false;
+      lab.classList.add('disabled');
+      lab.title = '联网搜索需要先赞助';
+    } else if (left <= 0) {
+      cb.checked = false;
+      lab.classList.add('disabled');
+      lab.title = '今天的联网搜索次数用完了';
+    } else {
+      lab.classList.remove('disabled');
+    }
+    lab.classList.toggle('on', cb.checked);
+    const cnt = $('webSearchCount');
+    if (cnt) cnt.textContent = paid ? ('剩 ' + left + '/' + limit) : '';
   }
 
   async function newChat() {
@@ -8116,13 +8202,15 @@ vague | adj. 模糊的"></textarea>
 
     try {
       const token = localStorage.getItem('xxwz_token') || '';
+      const wsOn = !!($('chatWebSearch') && $('chatWebSearch').checked);
       const resp = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: Object.assign(
           { 'Content-Type': 'application/json' },
           token ? { 'Authorization': 'Bearer ' + token } : {}),
-        body: JSON.stringify(sid ? { message: text, sessionId: sid }
-                                 : { message: text }),
+        body: JSON.stringify(Object.assign(
+          sid ? { message: text, sessionId: sid } : { message: text },
+          wsOn ? { web_search: true } : {})),
       });
 
       // 非 200：普通错误（限流、未登录等），按 JSON 处理
@@ -8225,6 +8313,9 @@ vague | adj. 模糊的"></textarea>
           [{ role: 'assistant', content: acc }]);
         loadSessions();
       }
+      // 用完一次联网搜索后刷新剩余次数
+      state.sub = null;
+      refreshWebSearchToggle();
       const inp = $('chatInput');
       if (inp) inp.focus();
     }
@@ -8334,6 +8425,11 @@ vague | adj. 模糊的"></textarea>
       await api('/api/auth/logout', { method: 'POST', body: {} });
       state.token = ''; state.me = null; setToken('');
       renderUserBox(); toast('已退出'); show('auth');
+    };
+    $('btnAbout').onclick = openAbout;
+    $('btnAboutClose').onclick = () => { $('aboutModal').hidden = true; };
+    $('aboutModal').onclick = (e) => {
+      if (e.target === $('aboutModal')) $('aboutModal').hidden = true;
     };
     Array.from($('segTheme').children).forEach(b => {
       b.onclick = () => setTheme(b.dataset.t);
@@ -8747,6 +8843,11 @@ on('graphFilter', () => {
 
     $('btnChangeKey').onclick = changeOwnerKey;
     if ($('btnChatSend')) $('btnChatSend').onclick = sendChat;
+    if ($('chatWebSearch')) {
+      $('chatWebSearch').onchange = () => {
+        $('webSearchLab').classList.toggle('on', $('chatWebSearch').checked);
+      };
+    }
     if ($('btnTutorBack')) $('btnTutorBack').onclick = () => show('list');
     if ($('btnTutorNew')) $('btnTutorNew').onclick = newChat;
     if ($('btnTutorDel')) $('btnTutorDel').onclick = deleteChat;

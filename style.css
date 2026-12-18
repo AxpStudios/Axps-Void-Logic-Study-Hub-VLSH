@@ -5370,3 +5370,59 @@
   .claim-tag.approved { background: rgba(90,190,120,.2); color: #2f7a4a; }
   .claim-tag.rejected { background: rgba(230,110,110,.2); color: #a04040; }
   .claim-actions { display: flex; gap: 8px; margin-top: 4px; }
+
+
+  /* ---------------- 聊天：联网搜索开关 ---------------- */
+  .chat-websearch {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 999px;
+    background: rgba(120,140,180,.14);
+    font-size: 12.5px; cursor: pointer; user-select: none;
+    color: var(--ink-faint);
+  }
+  .chat-websearch input { margin: 0; }
+  .chat-websearch.on {
+    background: rgba(120,92,255,.16); color: #5b46c9;
+  }
+  .chat-websearch-count { font-size: 11.5px; opacity: .8; }
+  .chat-websearch.disabled { opacity: .55; cursor: not-allowed; }
+  body.ui-dark .chat-websearch.on { color: #b3a4ff; }
+
+
+  /* ---------------- 关于（README 弹窗） ---------------- */
+  .about-card {
+    max-width: 720px; max-height: 82vh; display: flex; flex-direction: column;
+    padding: 0;
+  }
+  .about-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px; border-bottom: 1px solid rgba(120,140,180,.22);
+    flex: 0 0 auto;
+  }
+  .about-body {
+    padding: 10px 20px 18px; overflow-y: auto; flex: 1 1 auto;
+    font-size: 13.5px; line-height: 1.7;
+  }
+  .about-body h1, .about-body h2, .about-body h3 { margin: 1em 0 .5em; }
+  .about-body h1 { font-size: 20px; }
+  .about-body h2 { font-size: 16px; }
+  .about-body h3 { font-size: 14px; }
+  .about-body pre {
+    background: rgba(120,140,180,.12); padding: 10px 12px; border-radius: 8px;
+    overflow-x: auto; font-size: 12px;
+  }
+  .about-body code {
+    background: rgba(120,140,180,.14); padding: 1px 5px; border-radius: 4px;
+    font-size: 12.5px;
+  }
+  .about-body pre code { background: none; padding: 0; }
+  .about-body a { color: var(--accent, #7c5cff); }
+  .about-body table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  .about-body th, .about-body td {
+    border: 1px solid rgba(120,140,180,.25); padding: 5px 8px; font-size: 12.5px;
+  }
+  .about-foot {
+    padding: 12px 20px; border-top: 1px solid rgba(120,140,180,.22);
+    flex: 0 0 auto; font-size: 12.5px;
+  }
+  .about-foot a { color: var(--accent, #7c5cff); }
