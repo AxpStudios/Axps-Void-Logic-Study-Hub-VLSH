@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-#  AnStudy launcher — Linux / macOS
+#  VLSH launcher — Linux / macOS
 #
 #  只做一件事：找到 Python，然后交给 launch.py。
 #  （真正的逻辑在 launch.py 里，三个平台共用同一份，避免各写一套走样。）
@@ -77,4 +77,5 @@ PYCHECK
 
 echo ""
 echo "  用这个 Python: $PY"
-exec "$PY" launch.py
+# 走 .start.py：它会先把系统/Python/文件/端口自检打出来，再交给 launch.py
+exec "$PY" .start.py

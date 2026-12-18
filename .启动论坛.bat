@@ -44,7 +44,9 @@ if not defined PY (
 
 echo.
 echo  Using Python: %PY%
-"%PY%" "%~dp0launch.py"
+REM Hand off to .start.py so the system / Python / file / port self-check
+REM runs first. Calling launch.py directly skipped that (it lives in .start.py).
+"%PY%" "%~dp0.start.py"
 
 echo.
 pause

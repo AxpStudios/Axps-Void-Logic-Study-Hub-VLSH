@@ -26,6 +26,14 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_VER = (3, 9)
 
+# stdout 可能是文件/管道（比如被 .bat 或重定向），默认是块缓冲 —— 那样自检横幅
+# 会一直卡在缓冲区里，等 launch.py 输出完才一起冒出来，顺序全乱。
+# 改成行缓冲，每行即时可见。
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+except Exception:
+    pass
+
 
 def which_python():
     """找解释器。当前这个就是 Python，所以直接返回它自己。"""
@@ -109,12 +117,17 @@ def main():
         return 1
 
     print("  文件检查: 通过")
-    state = check_port()
+    # 端口跟着 ANSTUDY_PORT 走（.start.ps1 -Port 会设这个；默认 8921）
+    try:
+        _port = int(os.environ.get("ANSTUDY_PORT") or 8921)
+    except ValueError:
+        _port = 8921
+    state = check_port(_port)
     if state == "already":
         return 0
     if state == "busy":
         return 1
-    print("  端口检查: 8921 空闲")
+    print("  端口检查: %d 空闲" % _port)
     print()
 
     if "--check" in sys.argv:

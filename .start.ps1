@@ -67,12 +67,16 @@ Write-Host ""
 Write-Host "  Python: $ver" -ForegroundColor DarkGray
 Write-Host "  路径  : $py" -ForegroundColor DarkGray
 
-# ---- 交给 launch.py ---------------------------------------------
+# ---- 交给 start.py ---------------------------------------------
+# （.start.py：先自检，再调 launch.py；带 .start 前缀是因为启动脚本
+#   在仓库里是隐藏文件，名字统一成 .start.*）
 # 端口固定 8921 是 frp 的约定；-Port 只对本地临时调试有用。
 if ($Port -gt 0) {
     Write-Host "  [提示] 换端口后 frp 就用不了了（它指向 8921）。" -ForegroundColor Yellow
     $env:ANSTUDY_PORT = "$Port"
 }
 
-& $py (Join-Path $PSScriptRoot 'launch.py')
+# 走 .start.py：它会先把系统/Python/文件/端口自检打出来，再交给 launch.py。
+# 之前直接调 launch.py，那几行自检就没了（.start.py 里才有）。
+& $py (Join-Path $PSScriptRoot '.start.py')
 exit $LASTEXITCODE
