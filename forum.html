@@ -8148,7 +8148,7 @@ vague | adj. 模糊的"></textarea>
 
     // 统一 AI 缓存命中率
     try {
-      const cs = await adminApi('/api/ai/cache-stats');
+      const cs = await adminApi('/api/ai/cache-stats', { method: 'POST', body: {} });
       if (cs.ok) {
         const h = cs.hits || 0, m = cs.misses || 0, r2 = cs.hit_rate || 0;
         $('aiCacheLine').textContent =
@@ -8156,6 +8156,8 @@ vague | adj. 模糊的"></textarea>
         $('aiCacheHint').textContent =
           '缓存里现有 ' + (cs.entries || 0) + ' 条；文章摘要缓存 ' +
           (cs.cached || 0) + ' / ' + (cs.total || 0) + ' 篇';
+      } else {
+        $('aiCacheLine').textContent = '读取失败：' + (cs.error || '未知');
       }
     } catch (e) {}
   }
