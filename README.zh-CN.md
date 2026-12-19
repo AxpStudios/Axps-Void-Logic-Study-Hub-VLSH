@@ -31,7 +31,7 @@ VLSH/
 ├── web_search.py / rag.py   联网检索 / 站内检索
 ├── colorlog.py              终端彩色输出
 ├── content_policy.py        内容策略
-├── tests/                  自测套件（45 个，2,247 项断言）
+├── tests/                  自测套件（45 个，2,243 项断言）
 ├── tools/                  开发工具（推送、打包、清理、数据迁移）
 ├── assets/                 图标
 └── vendor/                 第三方库（KaTeX、highlight.js、Mermaid）
@@ -69,7 +69,7 @@ python tests/selftest_markdown.py   # 单个套件
 | 后端 | Python 3 标准库（`http.server`） |
 | 前端 | HTML / CSS / 原生 JavaScript（单文件 SPA） |
 | 数据库 | SQLite（WAL 模式） |
-| AI | 智谱 GLM（云端）或 Ollama + DeepSeek（本地） |
+| AI | 智谱 GLM（云端）或 DeepSeek（云端） |
 | 公式渲染 | KaTeX（本地内置，不走 CDN） |
 | 内网穿透 | frp（可选，用于公网访问） |
 
@@ -126,9 +126,11 @@ python tests/selftest_markdown.py   # 单个套件
 | 概念对比 | 多维度对比表，附一句话总结和记忆口诀 |
 | 写作润色 | 修正措辞，保留原意和语气 |
 | 论坛问答（RAG） | 用你社区自己的帖子回答问题，标注引用来源 |
-| 引擎自选 | 每个用户可切换云端 GLM / 本地 DeepSeek，其中一个挂了自动降级 |
+| 引擎自选 | 每个用户可切换 GLM（免费）/ DeepSeek（赞助用户或站长），其中一个挂了自动降级 |
 | 结对编程 | 在线编辑器，三种模式：**补全**（接着往下写）/ **审查**（找逻辑错和隐患）/ **解释**（讲清楚在干什么） |
 | 每日一题 | AI 每天出一道单选题，答对 +10 积分。题目按日期缓存，一天只生成一次 |
+| 联网搜索 | AI365 里一个可勾选的开关——模型自己判断要不要搜，回答带引用。只有赞助用户能用，每天 10 次，不占 token 额度 |
+| 赞助 | 任意金额赞助一次 → 永久可用 DeepSeek（每天 30 轮对话 + 5,000 tokens）。用户在页面上提交申请（金额 + 微信交易单号），站长核对微信账单后通过。站长/管理员不受限 |
 
 ### 社区
 
@@ -181,7 +183,7 @@ python tests/selftest_markdown.py   # 单个套件
 | 数据 | `db.py` | SQLite 访问、迁移、事务 |
 | AI | `ai_summary.py`、`ai_tools.py`、`ai_tutor.py`、`ai365.py`、`rag.py` | 模型调用、工具、对话、检索 |
 | 安全 | `ai_guard.py`、`content_policy.py` | 词表过滤、AI 审核、结构检查 |
-| 支撑 | `web_search.py`、`colorlog.py`、`launch.py` | 联网搜索、彩色日志、启动器 |
+| 支撑 | `web_search.py`、`colorlog.py`、`launch.py` | 学习计划联网查资料（360）、彩色日志、启动器 |
 
 ```
 VLSH/
@@ -192,7 +194,7 @@ VLSH/
 ├── accounts.py         账号与鉴权
 ├── ai_*.py             AI 功能（摘要、工具、助手、计划、RAG）
 ├── rag.py              论坛全局检索
-├── web_search.py       联网检索（360 搜索）
+├── web_search.py       学习计划联网查资料（360 搜索）
 ├── attachments.py      上传校验与存储
 ├── assets/             品牌图标
 ├── vendor/katex/       KaTeX（JS + CSS + 20 个 woff2 字体）
@@ -202,7 +204,7 @@ VLSH/
 └── selftest_*.py       45 个测试套件
 ```
 
-**代码规模：** 后端 15 个文件 / 10,765 行，前端单文件 11,319 行，测试 45 个套件 / 9940 行。
+**代码规模：** 后端 19 个文件 / 15,449 行，前端单文件 10,915 行，测试 45 个套件 / 10,176 行。
 
 ---
 
@@ -250,13 +252,21 @@ copy ai_config.example.json ..\ai_config.json
 | 字段 | 含义 |
 |------|------|
 | `enabled` | 所有 AI 功能的总开关 |
-| `default_provider` | `glm`（云端）或 `deepseek`（本地 Ollama） |
-| `api_key` | 智谱 API Key，云端引擎必填 |
-| `models` | 模型降级列表，按顺序尝试 |
-| `local_url` / `local_model` | Ollama 地址和模型名 |
-| `local_fallback` | 一个引擎不可达时自动切到另一个 |
+| `default_provider` | `glm`（智谱云端，免费）或 `deepseek`（DeepSeek 云端，需赞助） |
+| `base_url` | 智谱 ChatCompletions 地址 |
+| `api_key` | 智谱 API Key，免费引擎必填 |
+| `models` | 智谱模型降级列表，按顺序尝试 |
+| `timeout` | 智谱请求超时（秒） |
+| `ds_base_url` | DeepSeek ChatCompletions 地址 |
+| `ds_model` | DeepSeek 模型名（`deepseek-flash`） |
+| `ds_api_key` | DeepSeek API Key，付费引擎必填 |
+| `ds_timeout` | DeepSeek 请求超时（秒） |
+| `max_chars` | 喂给 AI 的帖子正文最多取多少字符 |
 
 API Key **永远不会**下发到浏览器 —— 后台只拿到 `abcd****wxyz` 这样的脱敏提示。
+
+DeepSeek 的思考模式是关掉的（`reasoning_effort: "none"`）：思考 token 同样计入
+`max_tokens` 和账单，学习问答不需要它。
 
 ---
 
@@ -298,6 +308,10 @@ GitHub OAuth App 在 https://github.com/settings/developers 新建，
 `baseUrl` 在反向代理后面必须填，否则 callback 的 redirect_uri
 会拼成内网地址，GitHub 那边校验不过。
 
+`baseUrl` 留空时就用请求的 Host 拼回调地址——从哪个域名进来就用哪个。想让所有
+入口都回调到主节点，就把 `baseUrl` 填成那个地址（本站填的是
+`http://xg-2.frp.one:47419`）。GitHub OAuth App 的支持最多 10 个重定向 URI。
+
 首次通过 GitHub 登录会进「补充资料」页：让你自己设用户名和密码。
 不直接拿 GitHub 昵称建号，因为本站用户名要过敏感词和重名检查。
 
@@ -308,14 +322,14 @@ GitHub OAuth App 在 https://github.com/settings/developers 新建，
 
 ## 测试
 
-45 个测试套件，2,247 项断言：
+45 个测试套件，2,243 项断言：
 
 ```bat
-python selftest.py                    :: 核心
-python selftest_stream.py             :: 流式对话
-python selftest_web.py                :: 联网检索安全
-python selftest_grade.py              :: 学习计划学段匹配
-python cleanup_test_data.py --apply   :: 清理测试账号（默认只做 dry-run）
+python tests/selftest.py              :: 核心
+python tests/selftest_stream.py       :: 流式对话
+python tests/selftest_web.py          :: 联网检索安全
+python tests/selftest_grade.py        :: 学习计划学段匹配
+python tools/cleanup_test_data.py --apply   :: 清理测试账号（默认只做 dry-run）
 ```
 
 大部分套件需要 `http://127.0.0.1:8921` 上有服务在跑。可以用环境变量 `ASS_BASE` 指向别处。
@@ -332,8 +346,10 @@ python cleanup_test_data.py --apply   :: 清理测试账号（默认只做 dry-r
 
 - **只有 `.启动论坛.bat` 是 Windows 专用的** —— 它是 cmd 批处理文件。服务端、`launch.py` 和 `.start.*` 系列都是跨平台的
 - **单进程单端口** —— 没有内置 TLS，也没有多进程模式
-- **本地 AI 需要 Ollama** —— 本地引擎要求 Ollama 正在运行且已拉取对应模型
-- **联网搜索只有一个源** —— 用的是单个公开搜索页面，会被限流
+- **DeepSeek 只有云端，且要赞助** —— 付费引擎走 DeepSeek 的 API，需要 Key；
+  只有赞助用户（和站长/管理员）能用
+- **联网搜索只有一种来源** —— 用的是 DeepSeek 的 `deepseek_web_search`
+  服务端工具，赞助用户每天 10 次
 - **检索是关键词匹配，不是向量** —— 论坛问答用加权词元匹配，几千帖没问题，百万级不行
 - **命中片段只定位到段落，不定位到行** —— 摘要会先去掉代码块和表格，所以搜索词整段落在代码里时，摘录定位到的是附近的正文，卡片上会标「命中在代码块内」。想看确切位置要点进详情页
 - **没有安装包和容器镜像** —— 安装方式就是「有 Python，跑启动脚本」
@@ -386,6 +402,6 @@ VLSH 里做的改动：
 - 公式渲染使用 [KaTeX](https://github.com/KaTeX/KaTeX)（MIT），已本地内置以支持离线使用
 - 代码高亮使用 [highlight.js](https://highlightjs.org/)（BSD-3-Clause），已本地内置
 - 流程图使用 [Mermaid](https://mermaid.js.org/)（MIT），已本地内置
-- AI 能力来自 [智谱 GLM](https://open.bigmodel.cn/) 与 [DeepSeek](https://www.deepseek.com/)（通过 [Ollama](https://ollama.com/)）
-- 联网检索结果来自公开搜索页面
+- AI 能力来自 [智谱 GLM](https://open.bigmodel.cn/) 与 [DeepSeek](https://www.deepseek.com/)
+- 联网搜索使用 DeepSeek 的 `deepseek_web_search` 服务端工具（引用来自搜索结果）
 - 感谢参与测试和反馈问题的每一个人

@@ -32,7 +32,7 @@ VLSH/
 ├── web_search.py / rag.py  web search / in-site retrieval
 ├── colorlog.py             coloured terminal output
 ├── content_policy.py       content policy
-├── tests/                  45 self-test suites, 2,247 assertions
+├── tests/                  45 self-test suites, 2,243 assertions
 ├── tools/                  dev tools (push, package, cleanup, migrate)
 ├── assets/                 icons
 └── vendor/                 third-party (KaTeX, highlight.js, Mermaid)
@@ -53,6 +53,7 @@ python tests/selftest_markdown.py   # one suite
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
 - [Security](#security)
+- [Third-party login](#third-party-login)
 - [Testing](#testing)
 - [API reference](API.md)
 - [Status](#status)
@@ -70,7 +71,7 @@ python tests/selftest_markdown.py   # one suite
 | Backend | Python 3 standard library (`http.server`) |
 | Frontend | HTML / CSS / vanilla JavaScript (single-file SPA) |
 | Database | SQLite (WAL mode) |
-| AI | Zhipu GLM (cloud) or Ollama + DeepSeek (local) |
+| AI | Zhipu GLM (cloud) or DeepSeek (cloud) |
 | Math rendering | KaTeX (vendored locally, no CDN) |
 | Reverse proxy | frp (optional, for public access) |
 
@@ -126,9 +127,11 @@ That is not the same as "download and run", though. Outside the repo you still n
 | Concept comparison | Multi-dimension table with summary and mnemonic |
 | Writing polish | Fixes wording while preserving meaning and tone |
 | Forum Q&A (RAG) | Answers using your own community's posts, with citations |
-| Engine choice | Per-user switch between GLM cloud and local DeepSeek; auto-fallback if one is down |
+| Engine choice | Per-user switch between GLM (free) and DeepSeek (for sponsors / the owner); auto-fallback if one is down |
 | Pair programming | In-page editor with three modes: **complete** (keep writing), **review** (find logic errors and leaks), **explain** |
 | Daily challenge | One AI-written multiple-choice question a day, +10 points when correct. Cached per date, generated once |
+| Web search | Opt-in checkbox in AI365 — the model decides whether to search and answers with citations. Sponsor-only, 10 a day, doesn't count against the token quota |
+| Sponsorship | Sponsor any amount once → permanent DeepSeek access (30 chats + 5,000 tokens a day). Users submit a payment claim (amount + WeChat trade number); the owner verifies it against WeChat and approves. The owner/admin is unlimited |
 
 ### Community
 
@@ -180,7 +183,7 @@ Single process, six layers:
 | Data | `db.py` | SQLite access, migrations, transactions |
 | AI | `ai_summary.py`, `ai_tools.py`, `ai_tutor.py`, `ai365.py`, `rag.py` | Model calls, tools, chat, retrieval |
 | Safety | `ai_guard.py`, `content_policy.py` | Word filter, AI review, structural checks |
-| Support | `web_search.py`, `colorlog.py`, `launch.py` | Web search, colored logs, launcher |
+| Support | `web_search.py`, `colorlog.py`, `launch.py` | Study-planner web lookup (360), colored logs, launcher |
 
 ```
 VLSH/
@@ -191,7 +194,7 @@ VLSH/
 ├── accounts.py         User accounts and auth
 ├── ai_*.py             AI features (summary, tools, tutor, planner, RAG)
 ├── rag.py              Forum-wide retrieval
-├── web_search.py       360 search integration
+├── web_search.py       study-planner web lookup (360)
 ├── attachments.py      Upload validation and storage
 ├── assets/             Brand icons
 ├── vendor/katex/       KaTeX (JS + CSS + 20 woff2 fonts)
@@ -248,13 +251,22 @@ copy ai_config.example.json ..\ai_config.json
 | Key | Meaning |
 |-----|---------|
 | `enabled` | Master switch for all AI features |
-| `default_provider` | `glm` (cloud) or `deepseek` (local Ollama) |
-| `api_key` | Zhipu API key, required for the cloud engine |
-| `models` | Model fallback list, tried in order |
-| `local_url` / `local_model` | Ollama endpoint and model name |
-| `local_fallback` | Auto-switch to the other engine when one is unreachable |
+| `default_provider` | `glm` (Zhipu, free) or `deepseek` (DeepSeek, sponsors only) |
+| `base_url` | Zhipu ChatCompletions endpoint |
+| `api_key` | Zhipu API key, required for the free engine |
+| `models` | Model fallback list for Zhipu, tried in order |
+| `timeout` | Zhipu request timeout (seconds) |
+| `ds_base_url` | DeepSeek ChatCompletions endpoint |
+| `ds_model` | DeepSeek model name (`deepseek-flash`) |
+| `ds_api_key` | DeepSeek API key, required for the paid engine |
+| `ds_timeout` | DeepSeek request timeout (seconds) |
+| `max_chars` | Max characters of post body sent to the AI |
 
 The API key is **never** sent to the browser — the admin panel only receives a masked hint like `abcd****wxyz`.
+
+DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): the model's
+reasoning tokens count toward `max_tokens` and the bill, and study Q&A does not
+need them.
 
 ---
 
@@ -273,16 +285,51 @@ The API key is **never** sent to the browser — the admin panel only receives a
 
 ---
 
+## Third-party login
+
+Copy `data/oauth.json.example` to `data/oauth.json` and fill in the key:
+
+```json
+{
+  "baseUrl": "https://your-domain",
+  "github": {"clientId": "...", "clientSecret": "..."}
+}
+```
+
+Create a GitHub OAuth App at https://github.com/settings/developers and set the
+callback URL to `<baseUrl>/api/oauth/github/callback`. Free, takes a few minutes.
+
+People without GitHub can still register with an email / user code — both paths coexist.
+
+Without a key the login page **hides the button** — nothing that only errors out should show up.
+
+`baseUrl` must be set behind a reverse proxy, otherwise the callback's redirect_uri
+is built from an internal address and GitHub rejects it.
+
+Leave `baseUrl` empty and the callback is built from the request's Host — each
+entry point uses its own. To make every entry point fall back to one primary
+node, put that address in `baseUrl` (this site uses `http://xg-2.frp.one:47419`).
+A GitHub OAuth App may register up to 10 redirect URIs.
+
+First GitHub login goes to a "complete your profile" page: you pick your own
+username and password. The GitHub nickname is not used directly, because site
+usernames go through the word filter and duplicate check.
+
+> WeChat / QQ login existed once, but both need a company entity + a filed domain for credentials,
+> so an individual developer cannot ship them and they were removed.
+
+---
+
 ## Testing
 
-45 test suites, 2,247 checks:
+45 test suites, 2,243 checks:
 
 ```bat
-python selftest.py               :: core
-python selftest_stream.py        :: streaming chat
-python selftest_web.py           :: web search safety
-python selftest_grade.py         :: study planner grade matching
-python cleanup_test_data.py --apply   :: remove test accounts (dry-run by default)
+python tests/selftest.py              :: core
+python tests/selftest_stream.py       :: streaming chat
+python tests/selftest_web.py          :: web search safety
+python tests/selftest_grade.py        :: study planner grade matching
+python tools/cleanup_test_data.py --apply   :: remove test accounts (dry-run by default)
 ```
 
 Most suites start or use a running server on `http://127.0.0.1:8921`. Point them elsewhere with the `ASS_BASE` environment variable.
@@ -300,8 +347,10 @@ Most suites start or use a running server on `http://127.0.0.1:8921`. Point them
 - **Only `.启动论坛.bat` is Windows-only** — it is a cmd batch file. The server,
   `launch.py` and the `.start.*` scripts are cross-platform
 - **Single process, single port** — no TLS, no clustering built in
-- **Local AI needs Ollama** — the local engine requires Ollama running with the configured model pulled
-- **One search provider** — web search uses a single public search page
+- **DeepSeek is cloud-only, sponsor-gated** — the paid engine is DeepSeek's API;
+  it needs a key, and only sponsors (plus the owner/admin) can use it
+- **One search provider** — web search uses DeepSeek's `deepseek_web_search`
+  server tool, sponsor-only, capped at 10 searches a day
 - **Keyword retrieval, not vectors** — forum Q&A uses weighted token matching; good for thousands of posts, not millions
 - **Snippets locate a passage, not a line** - excerpts strip code blocks and tables first, so a term living entirely inside a code block makes the snippet fall back to nearby prose and the card reads "inside a code block". Open the post for the exact spot
 - **No installer or container** — installation is "have Python, run the launcher"
@@ -358,6 +407,6 @@ Thanks to XG for open-sourcing the algorithm.
 - Math rendering by [KaTeX](https://github.com/KaTeX/KaTeX) (MIT), vendored for offline use.
 - Syntax highlighting by [highlight.js](https://highlightjs.org/) (BSD-3-Clause), vendored.
 - Diagrams by [Mermaid](https://mermaid.js.org/) (MIT), vendored.
-- AI by [Zhipu GLM](https://open.bigmodel.cn/) and [DeepSeek](https://www.deepseek.com/) via [Ollama](https://ollama.com/).
-- Web search results come from public search pages.
+- AI by [Zhipu GLM](https://open.bigmodel.cn/) and [DeepSeek](https://www.deepseek.com/).
+- Web search uses DeepSeek's `deepseek_web_search` server tool (citations come from the search results).
 - Thanks to everyone who tested the forum and reported issues.
