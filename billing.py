@@ -39,7 +39,7 @@ FREE_RATE_WINDOW = 60
 
 # 收款信息放仓库外面的配置文件里（和 mail_config.json 同级），
 # 这样收款码/微信名不会被提交到 GitHub。
-# db.DATA_DIR 是 <仓库>/data，再上两级才是 <根>（对应当前的 D:\dsh）。
+# db.DATA_DIR 是 <仓库>/data，再上两级才是 <根>（对应当前的 D:\ltcs）。
 PAY_FILE = os.path.abspath(os.path.join(db.DATA_DIR, "..", "..", "pay_config.json"))
 
 # 收款码图片同样放仓库外面，避免被 git 提交

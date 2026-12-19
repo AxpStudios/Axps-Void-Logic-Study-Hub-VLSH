@@ -3973,6 +3973,8 @@ def site_insights(days=30):
     n = one("SELECT COUNT(*) FROM daily_answers")
     if n:
         kinds.append({"key": "daily", "n": n})
+    # 按数量降序 —— 前端环形图希望大的在前，测试也断言了降序。
+    kinds.sort(key=lambda x: x["n"], reverse=True)
     out["studyKinds"] = kinds
 
     # ---------------- 帖子类型（环形图 3）：讨论 / 提问 / 已解决

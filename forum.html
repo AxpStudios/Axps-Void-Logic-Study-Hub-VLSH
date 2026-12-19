@@ -1563,7 +1563,7 @@ vague | adj. 模糊的"></textarea>
         <h4 style="margin:0 0 4px">收款方式</h4>
         <div class="set-d" style="margin-bottom:12px">
           填了之后，用户在「设置 → 会员 → 开通」里能看到怎么付钱。
-          收款码图片放 <code id="qrPathHint">D:\dsh\pay-qr.png</code>，刷新即生效。
+          收款码图片放 <code id="qrPathHint">D:\ltcs\pay-qr.png</code>，刷新即生效。
         </div>
         <div class="mem-form">
           <input id="payWechatInput" type="text" placeholder="微信号（可选）" maxlength="60">
@@ -6261,7 +6261,12 @@ vague | adj. 模糊的"></textarea>
       const r = await api('/api/me/subscription/pay', { method: 'POST', body: {} });
       if (r.ok) {
         const box = $('payQrBox');
-        if (r.qr) { $('payQr').src = r.qr; box.style.display = ''; }
+        if (r.qr) {
+          // <img> 请求不带 Authorization 头，用 ?token= 传登录态（服务端 _token() 认这个）。
+          $('payQr').src = r.qr + (r.qr.indexOf('?') >= 0 ? '&' : '?') +
+            'token=' + encodeURIComponent(state.token || '');
+          box.style.display = '';
+        }
         else { box.style.display = 'none'; }
         const wx = $('payWechat');
         if (r.wechat) { wx.textContent = '微信：' + r.wechat; wx.style.display = ''; }
