@@ -375,9 +375,8 @@ python tools/cleanup_test_data.py --apply   :: 清理测试账号（默认只做
 
 ### 液态玻璃 / Liquid Glass
 
-本项目的「液态玻璃」效果**基于 XG 的实现改写**，原项目
-[Void-Craft-Launcher--VCL](https://github.com/XG-cyhilu/Void-Craft-Launcher--VCL)，
-同为 [AGPL-3.0](./LICENSE) 协议。
+本项目的「液态玻璃」效果**基于 XG 直接发给作者的一个小文件改写**，
+不是来自 Void-Craft-Launcher（VCL）项目。感谢 XG 的分享。
 
 具体用了原实现的这几部分：
 
@@ -395,8 +394,6 @@ VLSH 里做的改动：
 - 尺寸改为跟随容器，不再响应鼠标
 - 背景从报纸改为低频渐变（高频内容折射后会挤成斑块）
 - 拿不到 WebGL2 时静默降级，不影响页面其余部分
-
-感谢 XG 把这个算法开源出来。
 
 ### 第三方组件
 

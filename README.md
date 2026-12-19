@@ -376,9 +376,9 @@ AGPL rather than a permissive license on purpose: if you run a modified VLSH as 
 
 ### Liquid Glass
 
-VLSH's "liquid glass" effect is **adapted from XG's implementation** in
-[Void-Craft-Launcher--VCL](https://github.com/XG-cyhilu/Void-Craft-Launcher--VCL),
-which is also released under [AGPL-3.0](./LICENSE).
+VLSH's "liquid glass" effect is **adapted from a small script XG sent to the
+author directly** — not from the Void-Craft-Launcher (VCL) project. Thanks to XG
+for sharing it.
 
 Taken from the original:
 
@@ -400,8 +400,6 @@ Changed in VLSH:
 - Background changed from newspaper to a low-frequency gradient (refraction
   squeezes high-frequency content into blotches)
 - Silently falls back when WebGL2 is unavailable
-
-Thanks to XG for open-sourcing the algorithm.
 
 ### Third-party components
 
