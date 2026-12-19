@@ -101,7 +101,7 @@ check("手机端缩小徽章",
 
 print("\n--- E. 窄屏收起次要按钮 ---")
 check("AI 助手按钮有 id", 'id="btnTutor"' in HTML)
-check("按钮文字是 AI365", '>AI365</button>' in HTML)
+check("按钮文字是 AI Pro+", '>AI Pro+</button>' in HTML)
 check("后台按钮有 id", 'id="btnAdminEntry"' in HTML)
 check("更多按钮存在", 'id="btnMore"' in HTML)
 check("更多按钮只在手机显示", ".only-phone { display: none; }" in HTML)

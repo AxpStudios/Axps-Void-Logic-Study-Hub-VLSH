@@ -119,7 +119,7 @@ That is not the same as "download and run", though. Outside the repo you still n
 
 | Feature | Detail |
 |---------|--------|
-| AI365 chat | Multi-turn, streaming (tokens appear as they arrive), history persisted |
+| AI Pro+ chat | Multi-turn, streaming (tokens appear as they arrive), history persisted |
 | Article summary | Cached per post, invalidated by content fingerprint |
 | Study tools | Quiz, flashcards, keywords, related posts, translate — one click from any post |
 | Study planner | 1–100 days, generated in 7-day chunks, optional web search |
@@ -130,7 +130,7 @@ That is not the same as "download and run", though. Outside the repo you still n
 | Engine choice | Per-user switch between GLM (free) and DeepSeek (for sponsors / the owner); auto-fallback if one is down |
 | Pair programming | In-page editor with three modes: **complete** (keep writing), **review** (find logic errors and leaks), **explain** |
 | Daily challenge | One AI-written multiple-choice question a day, +10 points when correct. Cached per date, generated once |
-| Web search | Opt-in checkbox in AI365 — the model decides whether to search and answers with citations. Sponsor-only, 10 a day, doesn't count against the token quota |
+| Web search | Opt-in checkbox in AI Pro+ — the model decides whether to search and answers with citations. Sponsor-only, 10 a day, doesn't count against the token quota |
 | Sponsorship | Sponsor any amount once → permanent DeepSeek access (30 chats + 5,000 tokens a day). Users submit a payment claim (amount + WeChat trade number); the owner verifies it against WeChat and approves. The owner/admin is unlimited |
 
 ### Community

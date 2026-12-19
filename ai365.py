@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""
-VLSH - AI365 扩展学习工具
+VLSH - AI Pro+ 扩展学习工具
 
 在 ai_tools 的基础上再加四个：
     plan(goal, days, level)        学习计划表     -> {plan:[{day,focus,tasks,check}]}

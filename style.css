@@ -460,9 +460,9 @@
   /* 「⋯」只给手机用 */
   .only-phone { display: none; }
   body[data-layout="phone"] .only-phone { display: inline-flex; }
-  /* 手机上「AI365 工具」也收进 ⋯ 菜单，顶栏只留一个彩色入口太挤 */
+  /* 手机上「AI Pro+ 工具」也收进 ⋯ 菜单，顶栏只留一个彩色入口太挤 */
   body[data-layout="phone"] #btnAi365Tools { display: none; }
-  /* 手机上把 AI365/后台收进「⋯」，给用户码和退出腾位置 */
+  /* 手机上把 AI Pro+/后台收进「⋯」，给用户码和退出腾位置 */
   body[data-layout="phone"] #btnTutor,
   body[data-layout="phone"] #btnAdminEntry { display: none; }
 
@@ -2450,7 +2450,7 @@
     margin-top: 2px;
   }
 
-  /* ---------------- AI365 彩色按钮 ----------------
+  /* ---------------- AI Pro+ 彩色按钮 ----------------
      流动的渐变，和全站玻璃风不冲突但更醒目。
      用 background-size + 位移动画做出「光泽在走」的感觉。 */
   .btn-ai365 {
@@ -2522,7 +2522,7 @@
     .btn-ai365, .btn-ai365::after { animation: none !important; }
   }
 
-  /* 更多菜单里的 AI365 也给个渐变文字 */
+  /* 更多菜单里的 AI Pro+ 也给个渐变文字 */
   #mmTutor {
     background: linear-gradient(100deg, #7c5cff, #ff5fa2, #ff9a4d);
     -webkit-background-clip: text;
@@ -2531,7 +2531,7 @@
     font-weight: 800;
   }
 
-  /* AI365 工具箱里的标签也染上色 */
+  /* AI Pro+ 工具箱里的标签也染上色 */
   .tool-tabs button.on {
     background: linear-gradient(100deg, #7c5cff, #c44ce0, #ff5fa2) !important;
     color: #fff !important;
@@ -2595,7 +2595,7 @@
   body[data-layout="phone"] .ai-opt { padding: 11px 12px; }
   body[data-layout="phone"] .ai-opt-name { font-size: 13.5px; }
 
-  /* ---------------- AI365 面板 ---------------- */
+  /* ---------------- AI Pro+ 面板 ---------------- */
   .ai365-tabs {
     display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
   }
@@ -5426,3 +5426,56 @@
     flex: 0 0 auto; font-size: 12.5px;
   }
   .about-foot a { color: var(--accent, #7c5cff); }
+
+
+/* ---------------- AI Pro+ 工具网格 ---------------- */
+.ai-pro-grid[hidden] { display: none; }
+.ai-pro-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+  max-width: 820px;
+}
+@media (max-width: 640px) {
+  .ai-pro-grid { grid-template-columns: 1fr; }
+}
+.ai-pro-card {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(120,140,180,.35);
+  border-radius: 14px;
+  background: rgba(255,255,255,.72);
+  cursor: pointer; text-align: left;
+  font-family: inherit; color: inherit;
+  transition: border-color .16s, transform .16s, box-shadow .16s;
+}
+body.ui-dark .ai-pro-card { background: rgba(30,44,70,.55); }
+.ai-pro-card:hover {
+  border-color: #b44cf0;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(120,92,255,.16);
+}
+.ai-pro-card .ico {
+  flex: 0 0 auto;
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  font-size: 17px;
+  border-radius: 10px;
+  background: rgba(124,92,255,.14);
+}
+.ai-pro-card .ttl {
+  display: block;
+  font-size: 14px; font-weight: 800; color: var(--ink);
+  margin-bottom: 3px;
+}
+.ai-pro-card .dsc {
+  display: block;
+  font-size: 12.5px; color: var(--ink-faint); line-height: 1.5;
+}
+.ai-pro-card .txt { display: block; min-width: 0; }
+.ai-pro-card .new-tag {
+  margin-left: 6px; font-size: 10.5px; font-weight: 700;
+  padding: 1px 6px; border-radius: 999px;
+  background: rgba(255,95,162,.16); color: #c03a7a;
+}

@@ -273,18 +273,18 @@ check("下面提示行也说明了按键", "Ctrl/⌘/Shift + Enter 换行" in HT
 
 # 命名
 check("不再出现旧的「助教」叫法", "助教" not in HTML)
-check("顶栏按钮叫 AI365", '>AI365</button>' in HTML)
-check("更多菜单叫 AI365 助手", '<button id="mmTutor">AI365 助手</button>' in HTML)
-check("气泡标签叫 AI365", "<div class=\"tagline\">" in HTML and "AI365" in HTML)
-check("聊天角色名是 AI365", ": 'AI365';" in HTML)
+check("顶栏按钮叫 AI Pro+", '>AI Pro+</button>' in HTML)
+check("更多菜单叫 AI Pro+", '<button id="mmTutor">AI Pro+</button>' in HTML)
+check("气泡标签叫 AI Pro+", "<div class=\"tagline\">" in HTML and "AI Pro+" in HTML)
+check("聊天角色名是 AI Pro+", ": 'AI Pro+';" in HTML)
 
 import ai_tutor as _t
 # 注意：这里判断的是「叫 AI 助手」且「不再叫旧的助教」。
 # 之前把两处都写成 "AI 助手" 导致断言自我矛盾（in 和 not in 同一个串）。
 check("后端欢迎语叫 AI365",
-      "AI365" in _t.WELCOME and "助教" not in _t.WELCOME, _t.WELCOME[:60])
+      "AI Pro+" in _t.WELCOME and "助教" not in _t.WELCOME, _t.WELCOME[:60])
 check("后端提示词叫 AI365",
-      "AI365" in _t.TUTOR_PROMPT and "助教" not in _t.TUTOR_PROMPT)
+      "AI Pro+" in _t.TUTOR_PROMPT and "助教" not in _t.TUTOR_PROMPT)
 
 # ============================================================ H. 能力边界引导
 print("\n--- H. 超出能力范围时引导去论坛 ---")

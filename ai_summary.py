@@ -182,7 +182,7 @@ TOOL_RATE_MAX = {
     "translate": 8,
     "refine": 6,
     "tutor": 8,
-    # AI365 新增
+    # AI Pro+ 新增
     # 计划是分批生成的，100 天要 15 批，额度必须够
     "plan": 20,
     "diagnose": 6,
@@ -398,7 +398,7 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
     """
     多轮：直接给完整 messages 列表，返回 (ok, text_or_error, meta)
 
-    summarize() / ai_guard / ai_tutor / AI365 全都走这里，
+    summarize() / ai_guard / ai_tutor / AI Pro+ 全都走这里，
     所以**后端分发也放在这里** —— 改这一处，所有功能都跟着变。
 
     provider 参数：

@@ -1798,7 +1798,7 @@ def h_POST_api_ai_mindmap(app, ctx):
 
     limited, wait = ai.rate_limited_tool(u["id"], "mindmap")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
 
     code = None
     source = "ai"
@@ -3003,7 +3003,7 @@ def h_POST_api_ai_plan_chunk(app, ctx):
 
     limited, wait = ai.rate_limited_tool(u["id"], "plan")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
 
     # 全部已排主题都要传给模型，否则它会重复排前面的内容
     done = [str(x)[:60] for x in (body.get("done") or [])][:80]
@@ -3034,7 +3034,7 @@ def h_POST_api_ai_plan(app, ctx):
         return app._err("说说你的学习目标")
     limited, wait = ai.rate_limited_tool(u["id"], "plan")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
     try:
         ok, res = ai365.plan(goal, body.get("days") or 7,
                 body.get("level", ""),
@@ -3058,7 +3058,7 @@ def h_POST_api_ai_diagnose(app, ctx):
         return app._err("AI 功能未启用", 503)
     limited, wait = ai.rate_limited_tool(u["id"], "diagnose")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
     try:
         ok, res = ai365.diagnose(body.get("question", ""),
                                  body.get("mine", ""),
@@ -3081,7 +3081,7 @@ def h_POST_api_ai_compare(app, ctx):
         return app._err("AI 功能未启用", 503)
     limited, wait = ai.rate_limited_tool(u["id"], "compare")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
     try:
         ok, res = ai365.compare(body.get("a", ""), body.get("b", ""),
                                 body.get("subject", ""),
@@ -3103,7 +3103,7 @@ def h_POST_api_ai_polish(app, ctx):
         return app._err("AI 功能未启用", 503)
     limited, wait = ai.rate_limited_tool(u["id"], "polish")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
     try:
         ok, res = ai365.polish(body.get("text", ""), body.get("tone", "自然"),
                      provider=app._ai_provider(u))
@@ -3132,7 +3132,7 @@ def h_POST_api_ai_code(app, ctx):
         return app._err("代码太长了（上限 20000 字符）", 400)
     limited, wait = ai.rate_limited_tool(u["id"], "code")
     if limited:
-        return app._err("AI365 忙不过来，请 %d 秒后再试" % wait, 429)
+        return app._err("AI Pro+ 忙不过来，请 %d 秒后再试" % wait, 429)
 
     LANG_HINT = ""
     if lang:

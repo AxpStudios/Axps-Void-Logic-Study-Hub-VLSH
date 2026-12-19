@@ -532,24 +532,29 @@
     <div id="taskList" style="margin-top:14px"></div>
   </section>
 
-  <!-- AI365 助手 -->
+  <!-- AI Pro+ 工具 -->
   <section class="view" id="view-ai365">
     <div class="toolbar" style="margin-bottom:14px">
       <button class="btn btn-sm" id="btnAi365Back">← 返回</button>
-      <b style="margin-left:4px">AI365</b>
+      <b style="margin-left:4px">AI Pro+</b>
       <div style="flex:1"></div>
       <button class="btn btn-sm btn-ai365" id="btnAi365Chat">打开对话</button>
     </div>
 
-    <div class="ai365-tabs" id="ai365Tabs">
-      <button data-t="plan" class="on">学习计划</button>
-      <button data-t="diagnose">错题分析</button>
-      <button data-t="compare">概念对比</button>
-      <button data-t="polish">写作润色</button>
-      <button data-t="rag">问论坛</button>
-    </div>
+    <!-- 工具网格（像桌面端工具栏） -->
+    <div class="ai-pro-grid" id="aiProGrid"></div>
 
-    <div class="glass ai365-card">
+    <!-- 各工具面板 -->
+    <div class="glass ai365-card" id="aiProPaneWrap" hidden>
+      <div class="ai365-tabs" id="ai365Tabs">
+        <button data-t="back" id="aiProBack">← 全部工具</button>
+        <button data-t="plan" class="on">学习计划</button>
+        <button data-t="diagnose">错题分析</button>
+        <button data-t="compare">概念对比</button>
+        <button data-t="polish">写作润色</button>
+        <button data-t="rag">问论坛</button>
+      </div>
+
       <!-- 学习计划 -->
       <div class="ai365-pane on" data-pane="plan">
         <div class="field">
@@ -676,7 +681,7 @@
     </div>
   </section>
 
-  <!-- AI365 对话 -->
+  <!-- AI Pro+ 对话 -->
   <section class="view" id="view-tutor">
     <div class="chat-wrap">
       <div class="chat-toolbar">
@@ -2190,21 +2195,19 @@ vague | adj. 模糊的"></textarea>
       '</div>' +
       (state.me.role === 'owner' ? '<span class="badge-owner">站长</span>'
         : (state.me.role === 'admin' ? '<span class="badge-admin">管理员</span>' : '')) +
-      // 手机上 AI365/后台收进「⋯」菜单，桌面直接铺开。
+      // 手机上 AI Pro+/后台收进「⋯」菜单，桌面直接铺开。
       // 站长一共 6 个元素，375 宽的屏幕上不收起会把「退出」挤出屏幕外。
       '<button class="btn btn-sm bell-btn" id="btnBell" title="信箱" aria-label="信箱">' +
         '信箱' +
         '<i class="bell-dot" id="bellDot" hidden></i>' +
       '</button>' +
-      '<button class="btn btn-sm btn-ai365" id="btnTutor" title="AI365 学习助手">AI365</button>' +
-      '<button class="btn btn-sm btn-ai365" id="btnAi365Tools" title="AI365 学习工具">工具</button>' +
+      '<button class="btn btn-sm btn-ai365" id="btnTutor" title="AI Pro+ 工具箱">AI Pro+</button>' +
       (state.me.role
         ? '<button class="btn btn-sm" id="btnAdminEntry">后台</button>' : '') +
       '<button class="btn btn-sm only-phone" id="btnMore" title="更多">⋯</button>' +
       '<button class="btn btn-sm btn-ghost" id="btnLogout">退出</button>';
 
-    $('btnTutor').onclick = () => openTutor();
-    $('btnAi365Tools').onclick = () => openAi365();
+    $('btnTutor').onclick = () => openAi365();
     $('btnMyProfile').onclick = () => openProfile();
     const entry = $('btnAdminEntry');
     if (entry) entry.onclick = () => openAdmin();
@@ -2245,8 +2248,7 @@ vague | adj. 模糊的"></textarea>
       '<button id="mmSettings">设置</button>' +
       '<button id="mmInbox">信箱 <span id="mmBellDot" class="mm-dot" hidden></span></button>' +
       '<button id="mmCheckin">签到 / 积分</button>' +
-      '<button id="mmTutor">AI365 助手</button>' +
-      '<button id="mmTools">AI365 工具</button>' +
+      '<button id="mmTutor">AI Pro+</button>' +
       (state.me && state.me.role ? '<button id="mmAdmin">管理后台</button>' : '');
     document.body.appendChild(el);
 
@@ -2261,8 +2263,7 @@ vague | adj. 模糊的"></textarea>
 
     $('mmProfile').onclick = () => { closeMoreMenu(); openProfile(); };
     $('mmSettings').onclick = () => { closeMoreMenu(); openSettings(); };
-    $('mmTutor').onclick = () => { closeMoreMenu(); openTutor(); };
-    $('mmTools').onclick = () => { closeMoreMenu(); openAi365(); };
+    $('mmTutor').onclick = () => { closeMoreMenu(); openAi365(); };
     const ma = $('mmAdmin');
     if (ma) ma.onclick = () => { closeMoreMenu(); openAdmin(); };
 
@@ -4646,7 +4647,7 @@ vague | adj. 模糊的"></textarea>
     if (Number(glowUntil) * 1000 > Date.now()) node.classList.add('title-glow');
   }
 
-  // ---------------------------------------------------------------- AI365 面板
+  // ---------------------------------------------------------------- AI Pro+ 面板
   const a365 = { tab: 'plan', tone: '自然' };
 
   function a365Loading(text) {
@@ -4656,9 +4657,65 @@ vague | adj. 模糊的"></textarea>
     return '<div class="a365-err">' + esc(msg || '调用失败，稍后再试') + '</div>';
   }
 
+  // AI Pro+ 工具网格：每张卡就是一个小工具
+  const AI_PRO_TOOLS = [
+    { id: 'chat',   ico: '💬', ttl: 'AI 对话',   dsc: '多轮问答，流式输出，历史自动保存' },
+    { id: 'plan',   ico: '📅', ttl: '学习计划',  dsc: '按天排出学习任务，可联网查资料' },
+    { id: 'diagnose', ico: '🔍', ttl: '错题分析', dsc: '指出错因和知识盲区，给相似练习' },
+    { id: 'compare', ico: '⚖️', ttl: '概念对比', dsc: '两个概念放一起对比，附记忆口诀' },
+    { id: 'polish', ico: '✏️', ttl: '写作润色',  dsc: '改措辞，保留原意和语气' },
+    { id: 'rag',    ico: '📚', ttl: '问论坛',    dsc: '搜论坛里的历史帖子再回答' },
+    { id: 'code',   ico: '💻', ttl: '结对编程',  dsc: '补全、审查、解释代码' },
+    { id: 'daily',  ico: '🧩', ttl: '每日一题',  dsc: '每天一道题，答对 +10 积分' },
+  ];
+
+  function aiProRenderGrid() {
+    const box = $('aiProGrid');
+    if (!box) return;
+    box.innerHTML = AI_PRO_TOOLS.map(t =>
+      '<button class="ai-pro-card" data-tool="' + t.id + '">' +
+        '<span class="ico">' + t.ico + '</span>' +
+        '<span class="txt">' +
+          '<span class="ttl">' + esc(t.ttl) + '</span>' +
+          '<span class="dsc">' + esc(t.dsc) + '</span>' +
+        '</span>' +
+      '</button>').join('');
+    box.querySelectorAll('.ai-pro-card').forEach(b => {
+      b.onclick = () => aiProOpen(b.dataset.tool);
+    });
+  }
+
+  // 打开某个工具；chat 和 code 是独立视图，其余进面板
+  function aiProOpen(tool) {
+    if (!state.me) { toast('请先登录', true); show('auth'); return; }
+    if (tool === 'chat') { openTutor(); return; }
+    if (tool === 'code') { openCode(); return; }
+    if (tool === 'daily') { show('list'); return; }
+    show('ai365');
+    aiProShowPane(tool);
+  }
+
+  // 在 AI Pro+ 页里显示某个工具面板
+  function aiProShowPane(tool) {
+    const wrap = $('aiProPaneWrap');
+    const grid = $('aiProGrid');
+    if (!wrap || !grid) return;
+    if (!tool) {
+      // 回到网格
+      wrap.hidden = true;
+      grid.hidden = false;
+      return;
+    }
+    grid.hidden = true;
+    wrap.hidden = false;
+    a365Switch(tool);
+  }
+
   function openAi365() {
     if (!state.me) { toast('请先登录', true); show('auth'); return; }
     show('ai365');
+    aiProRenderGrid();
+    aiProShowPane('');
   }
 
   function a365Switch(tab) {
@@ -4701,7 +4758,7 @@ vague | adj. 模糊的"></textarea>
     // 分批生成：每批 7 天。天数多的话总耗时会长，给出预估。
     const batches = Math.ceil(days / 7);
     const estimate = days <= 7 ? '约 10 秒' : (days <= 14 ? '约 20 秒' : '约 ' + (batches * 10) + ' 秒');
-    out.innerHTML = a365Loading(useWeb ? 'AI365 正在联网查资料…' : 'AI365 正在排计划…');
+    out.innerHTML = a365Loading(useWeb ? 'AI Pro+ 正在联网查资料…' : 'AI Pro+ 正在排计划…');
 
     let secs = 0;
     const tick = setInterval(() => {
@@ -4734,7 +4791,7 @@ vague | adj. 模糊的"></textarea>
         buildHtml(plan);
     }
 
-    out.innerHTML = a365Loading('AI365 正在排第一批…');
+    out.innerHTML = a365Loading('AI Pro+ 正在排第一批…');
     try {
       state.planWebContext = '';
     let webInfo = null;
@@ -4853,7 +4910,7 @@ vague | adj. 模糊的"></textarea>
     if (!mine) { toast('说说你当时怎么做的', true); return; }
     const btn = $('btnDiagnose');
     btn.disabled = true;
-    out.innerHTML = a365Loading('AI365 正在分析…');
+    out.innerHTML = a365Loading('AI Pro+ 正在分析…');
     try {
       const r = await api('/api/ai/diagnose', { method: 'POST', body: {
         question: q, mine, right: $('diagRight').value.trim(),
@@ -4886,7 +4943,7 @@ vague | adj. 模糊的"></textarea>
     if (!a || !b) { toast('两个概念都要填', true); return; }
     const btn = $('btnCompare');
     btn.disabled = true;
-    out.innerHTML = a365Loading('AI365 正在对比…');
+    out.innerHTML = a365Loading('AI Pro+ 正在对比…');
     try {
       const r = await api('/api/ai/compare', { method: 'POST', body: {
         a, b, subject: $('cmpSubject').value.trim(),
@@ -4957,7 +5014,7 @@ vague | adj. 模糊的"></textarea>
     if (text.length < 6) { toast('太短了，多写点', true); return; }
     const btn = $('btnPolish');
     btn.disabled = true;
-    out.innerHTML = a365Loading('AI365 正在润色…');
+    out.innerHTML = a365Loading('AI Pro+ 正在润色…');
     try {
       const r = await api('/api/ai/polish', { method: 'POST', body: {
         text, tone: a365.tone,
@@ -8011,7 +8068,7 @@ vague | adj. 模糊的"></textarea>
   }
 
   function chatBubble(role, content, isTyping) {
-    const who = role === 'user' ? (state.me ? state.me.name : '我') : 'AI365';
+    const who = role === 'user' ? (state.me ? state.me.name : '我') : 'AI Pro+';
     const ava = role === 'user' ? (state.me ? state.me.name.slice(0, 1).toUpperCase() : '我') : 'AI';
     // body 统一包一层 .md-body：
     //   流式时往里逐字写 markdown，非流式也走同一个容器，样式一致
@@ -8644,12 +8701,17 @@ vague | adj. 模糊的"></textarea>
       else { stopLogTimer(); toast('已关闭自动刷新'); }
     };
 
-    // ---- AI365 面板
+    // ---- AI Pro+ 工具面板
     $('btnAi365Back').onclick = () => { loadStats(); loadList(); show('list'); };
     $('btnAi365Chat').onclick = () => openTutor();
     Array.from($('ai365Tabs').children).forEach(b => {
-      b.onclick = () => a365Switch(b.dataset.t);
+      b.onclick = () => {
+        if (b.dataset.t === 'back') { aiProShowPane(''); return; }
+        a365Switch(b.dataset.t);
+      };
     });
+    // 工具网格：点卡片进入对应工具
+    aiProRenderGrid();
     Array.from($('polishTone').children).forEach(b => {
       b.onclick = () => {
         Array.from($('polishTone').children).forEach(x => x.classList.toggle('on', x === b));

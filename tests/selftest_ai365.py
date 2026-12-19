@@ -83,13 +83,13 @@ def call(method, path, body=None, token=None):
 
 # ============================================================ A. 改名
 print("--- A. 改名 ---")
-check("主按钮叫 AI365", '>AI365</button>' in HTML)
-check("菜单叫 AI365 助手", "AI365 助手" in HTML)
-check("菜单有 AI365 工具", "AI365 工具" in HTML)
-check("对话标签叫 AI365", "<div class=\"tagline\">" in HTML and "AI365" in HTML)
-check("发言人名是 AI365", ": 'AI365';" in HTML)
-check("后端欢迎语用 AI365", "AI365" in TUTOR)
-check("后端提示词用 AI365", "VLSH 学习论坛的 AI365" in TUTOR)
+check("主按钮叫 AI Pro+", '>AI Pro+</button>' in HTML)
+check("菜单有 AI Pro+", "AI Pro+" in HTML)
+check("对话标签叫 AI Pro+", "<div class=\"tagline\">" in HTML and "AI Pro+" in HTML)
+check("发言人名是 AI Pro+", ": 'AI Pro+';" in HTML)
+check("后端欢迎语用 AI Pro+", "AI Pro+" in TUTOR)
+check("后端提示词用 AI Pro+", "VLSH 学习论坛的 AI Pro+" in TUTOR)
+check("HTML 里没有旧名「AI365」", "AI365" not in HTML, HTML.count("AI365"))
 check("HTML 里没有旧名「AI 助手」", "AI 助手" not in HTML, HTML.count("AI 助手"))
 check("ai_tutor 里没有旧名", "AI 助手" not in TUTOR, TUTOR.count("AI 助手"))
 
@@ -124,9 +124,14 @@ for fn in ("openAi365", "a365Plan", "a365Diagnose", "a365Compare", "a365Polish",
     check("有 %s 函数" % fn, "function " + fn in HTML)
 
 check("show() 认得 ai365", "'ai365'" in HTML.split("function show(")[1][:800])
-check("顶栏有工具入口", 'id="btnAi365Tools"' in HTML)
+check("顶栏有 AI Pro+ 入口", 'id="btnTutor"' in HTML)
+check("没有独立工具按钮（已合并）", 'id="btnAi365Tools"' not in HTML)
 check("手机端隐藏顶栏 AI 按钮", 'body[data-layout="phone"] #btnTutor' in HTML)
-check("手机端隐藏工具按钮", 'body[data-layout="phone"] #btnAi365Tools' in HTML)
+# 工具网格
+check("有工具网格容器", 'id="aiProGrid"' in HTML)
+check("有工具卡片渲染", "aiProRenderGrid" in HTML)
+check("有工具打开函数", "function aiProOpen" in HTML)
+check("有面板切换函数", "function aiProShowPane" in HTML)
 # 计划是分批生成的，额度必须够（100 天要 15 批）
 _AIS = open(os.path.join(ROOT, "ai_summary.py"), encoding="utf-8").read()
 check("plan 限流额度 >= 15（够分批）",
