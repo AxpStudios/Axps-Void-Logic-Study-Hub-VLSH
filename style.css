@@ -5479,3 +5479,25 @@ body.ui-dark .ai-pro-card { background: rgba(30,44,70,.55); }
   padding: 1px 6px; border-radius: 999px;
   background: rgba(255,95,162,.16); color: #c03a7a;
 }
+
+
+/* ---------------- AI 翻译 / 查词 ---------------- */
+.trans-out, .dict-out {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--ink);
+  background: rgba(255,255,255,.55);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-top: 4px;
+}
+body.ui-dark .trans-out,
+body.ui-dark .dict-out { background: rgba(30,44,70,.55); }
+.dict-word {
+  font-size: 17px; font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

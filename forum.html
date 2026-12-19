@@ -549,6 +549,8 @@
       <div class="ai365-tabs" id="ai365Tabs">
         <button data-t="back" id="aiProBack">← 全部工具</button>
         <button data-t="plan" class="on">学习计划</button>
+        <button data-t="translate">AI 翻译</button>
+        <button data-t="dict">AI 查词</button>
         <button data-t="diagnose">错题分析</button>
         <button data-t="compare">概念对比</button>
         <button data-t="polish">写作润色</button>
@@ -677,6 +679,37 @@
         </div>
         <button class="btn btn-ai365" id="btnPolish" style="width:100%">润色</button>
         <div class="ai365-out" id="polishOut"></div>
+      </div>
+
+      <!-- AI 翻译 -->
+      <div class="ai365-pane" data-pane="translate">
+        <div class="field">
+          <label>要翻译的内容</label>
+          <textarea id="aipTransText" placeholder="粘贴英文句子或中文段落，AI 会翻译并拆解语法、附生词"></textarea>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>方向</label>
+            <select id="aipTransDir">
+              <option value="auto" selected>自动判断</option>
+              <option value="en2zh">英文 → 中文</option>
+              <option value="zh2en">中文 → 英文</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn btn-ai365" id="aipBtnTrans" style="width:100%">翻译</button>
+        <div class="ai365-out" id="aipTransOut"></div>
+      </div>
+
+      <!-- AI 查词 -->
+      <div class="ai365-pane" data-pane="dict">
+        <div class="field">
+          <label>要查的单词或短语</label>
+          <input id="dictWord" type="text" maxlength="200"
+            placeholder="例如：serendipity、give up、break down">
+        </div>
+        <button class="btn btn-ai365" id="btnDict" style="width:100%">查一下</button>
+        <div class="ai365-out" id="dictOut"></div>
       </div>
     </div>
   </section>
@@ -4661,6 +4694,8 @@ vague | adj. 模糊的"></textarea>
   const AI_PRO_TOOLS = [
     { id: 'chat',   ico: '💬', ttl: 'AI 对话',   dsc: '多轮问答，流式输出，历史自动保存' },
     { id: 'plan',   ico: '📅', ttl: '学习计划',  dsc: '按天排出学习任务，可联网查资料' },
+    { id: 'translate', ico: '🌐', ttl: 'AI 翻译', dsc: '中英互译，拆解语法，附生词' },
+    { id: 'dict',   ico: '📖', ttl: 'AI 查词',   dsc: '查单词释义、音标、例句和搭配' },
     { id: 'diagnose', ico: '🔍', ttl: '错题分析', dsc: '指出错因和知识盲区，给相似练习' },
     { id: 'compare', ico: '⚖️', ttl: '概念对比', dsc: '两个概念放一起对比，附记忆口诀' },
     { id: 'polish', ico: '✏️', ttl: '写作润色',  dsc: '改措辞，保留原意和语气' },
@@ -5037,6 +5072,45 @@ vague | adj. 模糊的"></textarea>
           toast('已复制');
         } catch (e) { toast('复制失败', true); }
       };
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---- AI 翻译
+  async function a365Translate() {
+    const out = $('aipTransOut');
+    const text = ($('aipTransText').value || '').trim();
+    if (!text) { toast('先输入要翻译的内容', true); $('aipTransText').focus(); return; }
+    const btn = $('aipBtnTrans');
+    btn.disabled = true;
+    out.innerHTML = a365Loading('AI Pro+ 正在翻译…');
+    try {
+      const r = await api('/api/ai/translate', { method: 'POST', body: {
+        text, dir: ($('aipTransDir') ? $('aipTransDir').value : 'auto'),
+      }});
+      if (!r.ok) { out.innerHTML = a365Err(r.error); return; }
+      out.innerHTML = '<div class="trans-out">' +
+        esc(r.text || '') + '</div>';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---- AI 查词
+  async function a365Dict() {
+    const out = $('dictOut');
+    const word = ($('dictWord').value || '').trim();
+    if (!word) { toast('想查什么词？', true); $('dictWord').focus(); return; }
+    const btn = $('btnDict');
+    btn.disabled = true;
+    out.innerHTML = a365Loading('AI Pro+ 正在查词…');
+    try {
+      const r = await api('/api/ai/dict', { method: 'POST', body: { word } });
+      if (!r.ok) { out.innerHTML = a365Err(r.error); return; }
+      out.innerHTML =
+        '<div class="dict-word">' + esc(r.word || word) + '</div>' +
+        '<div class="dict-out">' + esc(r.text || '') + '</div>';
     } finally {
       btn.disabled = false;
     }
@@ -8741,6 +8815,11 @@ vague | adj. 模糊的"></textarea>
     $('btnDiagnose').onclick = a365Diagnose;
     $('btnCompare').onclick = a365Compare;
     $('btnPolish').onclick = a365Polish;
+    $('aipBtnTrans').onclick = a365Translate;
+    $('btnDict').onclick = a365Dict;
+    $('dictWord').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); a365Dict(); }
+    });
     $('planGoal').addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); a365Plan(); }
     });

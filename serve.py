@@ -3207,13 +3207,43 @@ def h_POST_api_ai_translate(app, ctx):
     if limited:
         return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
     try:
-        ok, res = ai_tools.translate(text, provider=app._ai_provider(u))
+        ok, res = ai_tools.translate(text, provider=app._ai_provider(u),
+                                     direction=(body.get("dir") or "auto"))
     except Exception:
         traceback.print_exc()
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "翻译失败", 502)
     return app._ok(text=res.get("text", ""), model=res.get("model", ""))
+
+@route("POST", "/api/ai/dict")
+def h_POST_api_ai_dict(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    u = app._need_user()
+    if not u:
+        return None
+    if not ai.load_config().get("enabled"):
+        return app._err("AI 功能未启用", 503)
+    if not ai.is_configured(app._ai_provider(u)):
+        ok2, why2 = app._ai_ready(u)
+        return app._err(why2 or "AI 不可用", 503)
+    word = (body.get("word") or "").strip()
+    if not word:
+        return app._err("没有要查的词")
+    if len(word) > 200:
+        return app._err("一次最多查 200 字")
+    limited, wait = ai.rate_limited_tool(u["id"], "dict")
+    if limited:
+        return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
+    try:
+        ok, res = ai_tools.dict_lookup(word, provider=app._ai_provider(u))
+    except Exception:
+        traceback.print_exc()
+        return app._err("AI 调用出错", 502)
+    if not ok:
+        return app._err(str(res) or "查词失败", 502)
+    return app._ok(word=res.get("word", ""), text=res.get("text", ""),
+                   model=res.get("model", ""))
 
 @route("POST", "/api/ai/refine")
 def h_POST_api_ai_refine(app, ctx):

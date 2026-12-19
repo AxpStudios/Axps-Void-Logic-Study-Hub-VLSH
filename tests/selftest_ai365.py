@@ -116,8 +116,19 @@ for fn in ("plan", "diagnose", "compare", "polish"):
 for eid in ("view-ai365", "ai365Tabs", "ai365Tabs", "planGoal", "planDays",
             "planLevel", "btnPlan", "planOut", "diagQ", "diagMine", "diagRight",
             "btnDiagnose", "diagOut", "cmpA", "cmpB", "cmpSubject", "btnCompare",
-            "cmpOut", "polishText", "polishTone", "btnPolish", "polishOut"):
+            "cmpOut", "polishText", "polishTone", "btnPolish", "polishOut",
+            "aipTransText", "aipTransDir", "aipBtnTrans", "aipTransOut",
+            "dictWord", "btnDict", "dictOut"):
     check("有 %s" % eid, 'id="%s"' % eid in HTML)
+
+# AI 翻译 / 查词
+check("有 AI 查词后端函数", "def dict_lookup" in open(
+    os.path.join(ROOT, "ai_tools.py"), encoding="utf-8").read())
+check("有 /api/ai/dict 路由", '"/api/ai/dict"' in SERVE)
+check("网格有 AI 翻译卡片", "id: 'translate'" in HTML)
+check("网格有 AI 查词卡片", "id: 'dict'" in HTML)
+check("有 a365Translate 函数", "function a365Translate" in HTML or "async function a365Translate" in HTML)
+check("有 a365Dict 函数", "function a365Dict" in HTML or "async function a365Dict" in HTML)
 
 for fn in ("openAi365", "a365Plan", "a365Diagnose", "a365Compare", "a365Polish",
            "a365Switch"):

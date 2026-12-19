@@ -332,16 +332,27 @@ TRANS_SYS = (
 )
 
 
-def translate(text, provider=None):
-    """翻译 + 语法讲解。返回 (ok, text 或错误)。"""
+def translate(text, provider=None, direction="auto"):
+    """翻译 + 语法讲解。返回 (ok, text 或错误)。
+
+    direction: auto（自动判断）/ en2zh（英文→中文）/ zh2en（中文→英文）。
+    """
     if not _ready():
         return False, "AI 功能未启用或没配置 Key"
     text = _clip(text, TRANSLATE_MAX)
     if not text:
         return False, "没有要翻译的内容"
 
+    sys_prompt = TRANS_SYS
+    if direction == "en2zh":
+        sys_prompt = ("【本次翻译方向】把用户给出的内容译成中文（若原文已是中文，保持中文）。"
+                      "这条优先级高于下面的自动判断规则。\n\n") + sys_prompt
+    elif direction == "zh2en":
+        sys_prompt = ("【本次翻译方向】把用户给出的内容译成英文（若原文已是英文，保持英文）。"
+                      "这条优先级高于下面的自动判断规则。\n\n") + sys_prompt
+
     ok, out, meta = ai.ask_msgs(
-        [{"role": "system", "content": TRANS_SYS},
+        [{"role": "system", "content": sys_prompt},
          {"role": "user", "content": text}],
         max_tokens=900, temperature=0.3,
         provider=provider,
@@ -349,6 +360,45 @@ def translate(text, provider=None):
     if not ok:
         return False, out
     return True, {"text": out, "model": (meta or {}).get("model", "")}
+
+
+# ------------------------------------------------------------------ 查词
+DICT_SYS = (
+    "你是英语词典助手，服务对象是中国学生。\n"
+    "用户会给你一个英文单词、短语或少量文字，你要按下面的格式回答：\n"
+    "1. 先给出这个词的中文释义（若有多个词性，分行列出，如 n. ... / v. ...）\n"
+    "2. 音标（IPA）\n"
+    "3. 2-3 个例句，每个例句后给中文翻译\n"
+    "4. 常见搭配或短语（如有）\n"
+    "5. 近义词/反义词（如有）\n"
+    "6. 记忆提示：词根词缀或联想记忆\n"
+    "规则：\n"
+    "- 只查用户给的那个词，不要跑题\n"
+    "- 如果用户给的是一段话而不是单词，先说明并在能查的前提下给出关键词的释义\n"
+    "- 用纯文本输出，不要 markdown 标题，不要代码块\n"
+    "- 中文作答"
+)
+
+DICT_MAX = 200  # 一次最多查多少个字符
+
+
+def dict_lookup(word, provider=None):
+    """查单词/短语。返回 (ok, {word, text, model} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    word = _clip(word, DICT_MAX)
+    if not word:
+        return False, "没有要查的词"
+
+    ok, out, meta = ai.ask_msgs(
+        [{"role": "system", "content": DICT_SYS},
+         {"role": "user", "content": word}],
+        max_tokens=700, temperature=0.3,
+        provider=provider,
+    )
+    if not ok:
+        return False, out
+    return True, {"word": word, "text": out, "model": (meta or {}).get("model", "")}
 
 
 # ------------------------------------------------------------------ 学习卡

@@ -180,6 +180,7 @@ TOOL_RATE_MAX = {
     "keywords": 8,
     "related": 10,
     "translate": 8,
+    "dict": 10,
     "refine": 6,
     "tutor": 8,
     # AI Pro+ 新增
