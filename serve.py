@@ -4579,6 +4579,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------- main
+class _IPv6LoopbackHTTPServer(http.server.ThreadingHTTPServer):
+    """只监听 ::1 的 IPv6 回环服务（配合 IPv4 回环一起起）。
+
+    不能用 AF_INET6 + "::" + IPV6_V6ONLY=0 的双栈写法 —— 那会监听所有网卡，
+    把 8921 暴露给局域网。这里只绑 ::1，与 127.0.0.1 一样只限本机。
+    """
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        try:
+            self.socket.setsockopt(
+                socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        except OSError:
+            pass
+        super().server_bind()
+
+
 def port_free(port):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -4659,6 +4676,16 @@ def main():
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    # 同时监听 IPv6 回环 ::1（http://[::1]:8921/）。
+    # 只绑回环地址，不对局域网/公网开放 —— 外网入口仍然是 frp。
+    # 失败不影响 IPv4 那条（有些机器禁用了 IPv6）。
+    srv6 = None
+    try:
+        srv6 = _IPv6LoopbackHTTPServer(("::1", port), Handler)
+        threading.Thread(target=srv6.serve_forever, daemon=True).start()
+    except Exception:
+        srv6 = None
 
     users = acct.load_users()
     # 横幅用紫色（配合 VLSH 的紫色 logo）。colorize 会在不支持 ANSI 的终端
