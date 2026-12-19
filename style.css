@@ -5449,6 +5449,7 @@
 }
 .ai-pro-card {
   display: flex; align-items: center; gap: 12px;
+  justify-content: flex-start;   /* 全局 button 有 justify-content:center，会把内容居中，图标位置随文字长度飘 */
   padding: 14px 16px;
   border: 1px solid rgba(120,140,180,.35);
   border-radius: 14px;
@@ -5480,7 +5481,7 @@ body.ui-dark .ai-pro-card { background: rgba(30,44,70,.55); }
   display: block;
   font-size: 12.5px; color: var(--ink-faint); line-height: 1.5;
 }
-.ai-pro-card .txt { display: block; min-width: 0; }
+.ai-pro-card .txt { display: block; min-width: 0; flex: 1 1 auto; }
 .ai-pro-card .new-tag {
   margin-left: 6px; font-size: 10.5px; font-weight: 700;
   padding: 1px 6px; border-radius: 999px;
