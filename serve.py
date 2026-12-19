@@ -537,16 +537,116 @@ def _cut_around(text, q, limit=160, lead=40):
 
 
 # ================================================================ 每日一题：AI 出题
-def _daily_generate(date_str, _attempt=0):
+# 学龄段 → 出题配置。每种学段给一套学科池 + 难度池。
+# 幼儿园/低年级只能出「数数、认字、常识」这类题；
+# 大学及以上才放高等数学、算法、概率统计。
+_DAILY_GRADE_CFG = {
+    "kindergarten": {
+        "label": "幼儿园",
+        "subjects": ["数数", "认识汉字", "日常常识", "简单图形", "量词搭配"],
+        "levels": ["easy"],
+        "hint": "面向幼儿园小朋友：只考数数（10 以内）、认字、简单常识。"
+                "题干要短，选项用词要简单，不能出现没学过的词。",
+    },
+    "p1": {
+        "label": "小学一年级",
+        "subjects": ["20 以内加减法", "拼音", "认识汉字", "日常常识", "量词搭配"],
+        "levels": ["easy"],
+        "hint": "面向小学一年级：20 以内加减、拼音、认字。题干要短，用词简单。",
+    },
+    "p2": {
+        "label": "小学二年级",
+        "subjects": ["100 以内加减法", "乘法口诀", "认识汉字", "词语搭配", "自然常识"],
+        "levels": ["easy"],
+        "hint": "面向小学二年级：100 以内加减、乘法口诀、认字、词语搭配。",
+    },
+    "p3": {
+        "label": "小学三年级",
+        "subjects": ["加法减法", "乘法除法", "简单几何", "语文词语", "自然常识"],
+        "levels": ["easy", "medium"],
+        "hint": "面向小学三年级：整数四则运算、简单图形周长面积、词语辨析。",
+    },
+    "p4": {
+        "label": "小学四年级",
+        "subjects": ["四则运算", "小数", "简单几何", "语文词语", "自然常识"],
+        "levels": ["easy", "medium"],
+        "hint": "面向小学四年级：四则运算、简单小数、图形与角度。",
+    },
+    "p5": {
+        "label": "小学五年级",
+        "subjects": ["分数计算", "小数计算", "几何面积", "英语基础", "自然常识"],
+        "levels": ["medium"],
+        "hint": "面向小学五年级：分数与小数、几何面积、英语简单语法或词汇。",
+    },
+    "p6": {
+        "label": "小学六年级",
+        "subjects": ["分数与百分数", "比和比例", "几何", "英语基础", "科学常识"],
+        "levels": ["medium"],
+        "hint": "面向小学六年级：分数百分数、比和比例、英语简单语法词汇。",
+    },
+    "junior": {
+        "label": "初中",
+        "subjects": ["有理数", "一元一次方程", "几何证明", "英语语法",
+                     "物理", "化学入门", "概率初步", "语文词语"],
+        "levels": ["easy", "medium"],
+        "hint": "面向初中生：代数、几何、英语时态语法、物理力学、化学元素基础。",
+    },
+    "senior": {
+        "label": "高中",
+        "subjects": ["函数", "数列", "概率统计", "英语语法",
+                     "物理", "化学", "生物", "算法入门"],
+        "levels": ["medium", "hard"],
+        "hint": "面向高中生：函数数列、电磁学、化学反应、英语长难句、算法基础。",
+    },
+    "university": {
+        "label": "大学及以上",
+        "subjects": ["高等数学", "概率统计", "算法与数据结构", "线性代数",
+                     "计算机基础", "物理", "经济常识", "编程语言细节"],
+        "levels": ["medium", "hard"],
+        "hint": "面向大学生/成人：高等数学、线性代数、算法复杂度、概率统计、编程语言细节。",
+    },
+}
+
+# 未设置学龄段的用户：沿用旧的出题池
+_DAILY_DEFAULT_CFG = {
+    "label": "",
+    "subjects": ["算法与数据结构", "高等数学", "英语语法或词汇", "物理",
+                 "化学", "逻辑推理", "概率统计", "计算机基础",
+                 "经济常识", "编程语言细节"],
+    "levels": ["easy", "medium", "hard"],
+    "hint": "",
+}
+
+
+def _daily_grade_cfg(grade):
+    g = (grade or "").strip().lower()
+    return _DAILY_GRADE_CFG.get(g) or _DAILY_DEFAULT_CFG
+
+
+def _daily_grade_of(u):
+    """用户设置的学龄段（settings.grade），不合法就返回空串。"""
+    if not u:
+        return ""
+    try:
+        g = ((u.get("settings") or {}).get("grade") or "").strip().lower()
+    except Exception:
+        return ""
+    return g if g in db_mod.DAILY_GRADES else ""
+
+
+def _daily_generate(date_str, _attempt=0, grade=""):
     """
     让 AI 出一道单选题。失败抛异常，调用方会退回内置题库。
 
     为什么要喂「今天星期几」和「避开前几天出过的主题」：
     不给约束的话模型会反复出同一类题（导数、时间复杂度），三天就腻了。
+
+    grade: 学龄段（见 db.DAILY_GRADES）。空 = 不分学段（旧行为）。
     """
     import datetime as _dt
     # 重试时换 seed，否则每次都是同一道题
-    _salt = "daily:" + date_str + ((":" + str(_attempt)) if _attempt else "")
+    _salt = ("daily:" + date_str + ((":" + str(_attempt)) if _attempt else "")
+             + ((":" + grade) if grade else ""))
     seed = int(hashlib.sha256(_salt.encode()).hexdigest()[:6], 16)
     # 出题池只留「答案可从题干推出」的学科。
     #
@@ -554,17 +654,22 @@ def _daily_generate(date_str, _attempt=0):
     # 本身可能错，而自检查不出（它不知道自己记错了）。
     # 实际翻过的车：铍的周期说错、罗马共和国结束年份说错，
     # 两题的 selfCheck 都是全 YES。
-    # 保留的这十个，答案靠规则/公式/语法推，不靠背。
-    subjects = ["算法与数据结构", "高等数学", "英语语法或词汇", "物理",
-                "化学", "逻辑推理", "概率统计", "计算机基础",
-                "经济常识", "编程语言细节"]
+    # 保留的这些，答案靠规则/公式/语法推，不靠背。
+    gc = _daily_grade_cfg(grade)
+    subjects = gc["subjects"]
     subject = subjects[seed % len(subjects)]
-    level = ["easy", "medium", "hard"][(seed // 7) % 3]
+    levels = gc["levels"]
+    level = levels[(seed // 7) % len(levels)]
+    grade_hint = gc["hint"]
 
     prompt = (
         "出一道单选题，用于学习论坛的每日一题。\n"
-        "主题：%s\n难度：%s\n\n"
-
+        "主题：%s\n难度：%s\n"
+        % (subject, level)
+    )
+    if grade_hint:
+        prompt += "\n== 学龄段 ==\n" + grade_hint + "\n\n"
+    prompt += (
         "== 第一步：先定考点 ==\n"
         "想清楚这道题考哪一个具体知识点，只能有一个。\n"
         "例如：英语语法题的考点是「状语」「谓语动词」「时态」「非谓语」之一；\n"
@@ -656,13 +761,13 @@ def _daily_generate(date_str, _attempt=0):
         '"q3_explainMatchesAnswer": "YES", '
         '"q4_noContradiction": "YES", '
         '"q5_factsVerified": "YES"}, '
-        '"difficulty": "%s"}\n\n'
+        '"difficulty": "' + level + '"}\n\n'
         "字段说明：\n"
         "· answer 是正确选项的下标，0 表示第一个选项\n"
         "· focus 写这道题考的那个知识点，一句话\n"
         "· selfCheck 四个字段只填 YES 或 NO，不要写理由，不要嵌套\n"
         "  任何一个填了 NO 就重新出题，不要输出"
-    ) % (subject, level, level)
+    )
 
     # 把日期和最近出过的标题一起喂进去。
     #
@@ -806,24 +911,26 @@ def _daily_selfcheck(obj):
     return True, ""
 
 
-def _daily_generate_checked(date_str, tries=3):
+def _daily_generate_checked(date_str, tries=3, grade=""):
     """
     带自检重试的出题。
 
     每次失败换一个 seed 偏移重新生成 —— 同一个 seed 会得到
     同一道题，重试没意义。
+
+    grade: 学龄段（见 db.DAILY_GRADES）。
     """
     last = ""
     for i in range(tries):
         try:
-            obj = _daily_generate(date_str, _attempt=i)
+            obj = _daily_generate(date_str, _attempt=i, grade=grade)
         except Exception as e:
             last = str(e)[:120]
             continue
         ok, why = _daily_selfcheck(obj)
         if ok:
             if i > 0:
-                print("   [daily] 第 %d 次重试通过（%s）" % (i + 1, date_str),
+                print("   [daily] 第 %d 次重试通过（%s %s）" % (i + 1, date_str, grade or "-"),
                       flush=True)
             return obj
         last = why
@@ -1603,7 +1710,13 @@ def h_GET_api_daily(app, ctx):
     except ValueError:
         return app._err("日期格式不对（要 YYYY-MM-DD）", 400)
 
-    g = db_mod.daily_get(date_str)
+    # 学龄段来自用户设置（settings.grade）；没设就按旧行为不分学段
+    u = app._user()
+    grade = ""
+    if u:
+        grade = _daily_grade_of(u)
+
+    g = db_mod.daily_get(date_str, grade)
     if not g:
         # 没有就现生成：先试 AI，失败用内置题库
         built = db_mod.daily_pick_builtin(date_str)
@@ -1613,7 +1726,7 @@ def h_GET_api_daily(app, ctx):
             try:
                 # 带自检重试：prompt 让模型自检，这里再用代码验一遍，
                 # 两层都过才落库。连续 3 次不过就退回内置题库。
-                gen = _daily_generate_checked(date_str)
+                gen = _daily_generate_checked(date_str, grade=grade)
             except Exception:
                 traceback.print_exc()
                 gen = None
@@ -1623,21 +1736,21 @@ def h_GET_api_daily(app, ctx):
                 date_str, src["title"], src["body"], src["options"],
                 src["answer"], src.get("explain", ""),
                 src.get("difficulty", "medium"),
-                "ai" if gen else "builtin")
-            g = db_mod.daily_get(date_str)
+                "ai" if gen else "builtin", grade=grade)
+            g = db_mod.daily_get(date_str, grade)
     if not g:
         return app._err("今天还没有题目", 404)
 
-    u = app._user()
     mine = db_mod.daily_my(date_str, u["id"]) if u else None
     # 答过了就把答案和解释一起给，方便回看
     if mine:
         full = db_mod.daily_answer(date_str, u["id"], u["name"],
-                                    mine["choice"])[1]
+                                    mine["choice"], grade=grade)[1]
         g["answer"] = full.get("answer")
         g["explain"] = full.get("explain")
     g["mine"] = mine
     g["streak"] = db_mod.daily_streak(u["id"]) if u else 0
+    g["grade"] = grade
     return app._ok(**g)
 
 @route("GET", "/api/daily/board")
@@ -1875,7 +1988,7 @@ def h_POST_api_daily_answer(app, ctx):
         import datetime as _dt
         date_str = _dt.date.today().isoformat()
     ok, res = db_mod.daily_answer(date_str, u["id"], u["name"],
-                                  body.get("choice"))
+                                  body.get("choice"), grade=_daily_grade_of(u))
     if not ok:
         return app._err(str(res), 400)
     if res.get("correct") and not res.get("already"):

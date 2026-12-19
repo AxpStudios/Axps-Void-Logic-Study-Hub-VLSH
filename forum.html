@@ -1426,6 +1426,29 @@ vague | adj. 模糊的"></textarea>
         <label class="switch"><input type="checkbox" id="swShowContact"><span></span></label>
       </div>
 
+      <h4>学龄段</h4>
+      <div class="set-row" style="align-items:flex-start">
+        <div>
+          <div class="set-t">你在读哪个阶段</div>
+          <div class="set-d">每日一题会按这个学龄段出不同难度的题</div>
+        </div>
+      </div>
+      <div class="grade-row">
+        <select id="selGrade" class="input input-sm">
+          <option value="">不设置（通用）</option>
+          <option value="kindergarten">幼儿园</option>
+          <option value="p1">小学一年级</option>
+          <option value="p2">小学二年级</option>
+          <option value="p3">小学三年级</option>
+          <option value="p4">小学四年级</option>
+          <option value="p5">小学五年级</option>
+          <option value="p6">小学六年级</option>
+          <option value="junior">初中</option>
+          <option value="senior">高中</option>
+          <option value="university">大学及以上</option>
+        </select>
+      </div>
+
       <h4>AI 引擎</h4>
       <div class="set-row" style="align-items:flex-start">
         <div>
@@ -6077,6 +6100,7 @@ vague | adj. 模糊的"></textarea>
 
     $('swCompact').checked = !!st.compact;
     $('swShowContact').checked = st.showContact !== false;
+    if ($('selGrade')) $('selGrade').value = st.grade || '';
     $('setWho').textContent = state.me
       ? (state.me.name + '  @' + (state.me.handle || ''))
       : '未登录';
@@ -8572,6 +8596,12 @@ vague | adj. 模糊的"></textarea>
         if (state.me) fillProfile();
       });
     };
+    if ($('selGrade')) {
+      $('selGrade').onchange = async (e) => {
+        await saveSetting('grade', e.target.value || '');
+        toast('学龄段已保存，每日一题会按它出题');
+      };
+    }
 
     let forgotStage = 1;
     $('linkForgot').onclick = () => { $('forgotMsg').textContent = ''; show('forgot'); };

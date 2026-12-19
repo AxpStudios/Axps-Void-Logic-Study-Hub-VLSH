@@ -3194,10 +3194,12 @@ DAILY_BUILTIN = [
 
 def _daily_tables(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_challenges (
-        date TEXT PRIMARY KEY,
+        date TEXT NOT NULL,
+        grade TEXT NOT NULL DEFAULT '',
         title TEXT, body TEXT, options TEXT, answer INTEGER,
         explain TEXT, difficulty TEXT, source TEXT,
-        createdAt INTEGER
+        createdAt INTEGER,
+        PRIMARY KEY (date, grade)
     )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_answers (
         id TEXT PRIMARY KEY,
@@ -3207,19 +3209,64 @@ def _daily_tables(conn):
     )""")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_daily_score ON daily_answers(date, correct)")
+    # 学龄段：2026-12 起每日一题按学龄段分版。
+    # 老库的 daily_challenges 主键只有 date（没有 grade 列），需要重建表
+    # 成 PRIMARY KEY (date, grade) —— 否则同一 date 只能存一道题。
+    try:
+        cols = [r[1] for r in conn.execute(
+            "PRAGMA table_info(daily_challenges)").fetchall()]
+        if cols and "grade" not in cols:
+            # 老表没有 grade：加列 + 重建主键，桶到空 grade
+            conn.execute(
+                "ALTER TABLE daily_challenges ADD COLUMN grade TEXT DEFAULT ''")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS daily_challenges_new ("
+                " date TEXT NOT NULL,"
+                " grade TEXT NOT NULL DEFAULT '',"
+                " title TEXT, body TEXT, options TEXT, answer INTEGER,"
+                " explain TEXT, difficulty TEXT, source TEXT,"
+                " createdAt INTEGER,"
+                " PRIMARY KEY (date, grade))")
+            conn.execute(
+                "INSERT OR IGNORE INTO daily_challenges_new "
+                "(date,grade,title,body,options,answer,explain,difficulty,source,createdAt) "
+                "SELECT date, COALESCE(grade,''), title, body, options, answer, "
+                "explain, difficulty, source, createdAt FROM daily_challenges")
+            conn.execute("DROP TABLE daily_challenges")
+            conn.execute(
+                "ALTER TABLE daily_challenges_new RENAME TO daily_challenges")
+    except Exception:
+        pass
 
 
-def daily_get(date_str):
-    """取某天的题（不含答案）。没有就返回 None。"""
+# 学龄段取值（每日一题按它出不同难度的题）
+#   默认（未选）沿用旧行为：一道题全站共用
+DAILY_GRADES = ("", "kindergarten", "p1", "p2", "p3", "p4", "p5", "p6",
+                "junior", "senior", "university")
+
+
+def _grade_key(grade):
+    g = (grade or "").strip().lower()
+    return g if g in DAILY_GRADES else ""
+
+
+def daily_get(date_str, grade=""):
+    """取某天某个学龄段的题（不含答案）。没有就返回 None。
+
+    grade 为空时沿用旧行为（取 date 那一行，grade 为空）。
+    """
     init()
     conn = _connect()
     _daily_tables(conn)
+    gk = _grade_key(grade)
     row = conn.execute(
-        "SELECT * FROM daily_challenges WHERE date=?", (date_str,)).fetchone()
+        "SELECT * FROM daily_challenges WHERE date=? AND COALESCE(grade,'')=?",
+        (date_str, gk)).fetchone()
     if not row:
         return None
     return {
         "date": row["date"],
+        "grade": row["grade"] or "",
         "title": row["title"],
         "body": row["body"],
         "options": _loads(row["options"], []),
@@ -3230,26 +3277,28 @@ def daily_get(date_str):
 
 
 def daily_put(date_str, title, body, options, answer, explain,
-              difficulty="medium", source="builtin"):
-    """写入某天的题。已存在就不覆盖（保证同一天所有人题目一致）。"""
+              difficulty="medium", source="builtin", grade=""):
+    """写入某天某个学龄段的题。已存在就不覆盖（保证同一天同年级题目一致）。"""
     init()
     conn = _connect()
     _daily_tables(conn)
-    if conn.execute("SELECT 1 FROM daily_challenges WHERE date=?",
-                    (date_str,)).fetchone():
+    gk = _grade_key(grade)
+    if conn.execute(
+            "SELECT 1 FROM daily_challenges WHERE date=? AND COALESCE(grade,'')=?",
+            (date_str, gk)).fetchone():
         return False
     with _write_lock:
         conn.execute(
             "INSERT OR IGNORE INTO daily_challenges "
-            "(date,title,body,options,answer,explain,difficulty,source,createdAt) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
+            "(date,title,body,options,answer,explain,difficulty,source,createdAt,grade) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (date_str, title, body, json.dumps(options, ensure_ascii=False),
              int(answer), explain or "", difficulty or "medium",
-             source or "builtin", int(time.time())))
+             source or "builtin", int(time.time()), gk))
     return True
 
 
-def daily_answer(date_str, uid, name, choice):
+def daily_answer(date_str, uid, name, choice, grade=""):
     """
     提交答案。返回 (ok, result_dict_or_error)
 
@@ -3259,12 +3308,15 @@ def daily_answer(date_str, uid, name, choice):
     init()
     conn = _connect()
     _daily_tables(conn)
-    row = conn.execute("SELECT * FROM daily_challenges WHERE date=?",
-                       (date_str,)).fetchone()
+    gk = _grade_key(grade)
+    row = conn.execute(
+        "SELECT * FROM daily_challenges WHERE date=? AND COALESCE(grade,'')=?",
+        (date_str, gk)).fetchone()
     if not row:
         return False, "今天还没有题目"
     right = int(row["answer"])
-    detail = {"answer": right, "explain": row["explain"] or ""}
+    detail = {"answer": right, "explain": row["explain"] or "",
+              "title": row["title"], "focus": row["body"]}
 
     prev = conn.execute(
         "SELECT * FROM daily_answers WHERE date=? AND uid=?",

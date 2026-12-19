@@ -589,10 +589,15 @@ def update_profile(uid, patch):
             st = patch["settings"]
             if not isinstance(st, dict):
                 return False, "settings 必须是对象", None
-            # 只允许布尔值，防止塞垃圾进来
+            # 默认只允许布尔值，防止塞垃圾进来。
+            # 例外：grade 是学龄段（字符串），要保留原值。
             clean = {}
             for k, v in st.items():
                 if not isinstance(k, str) or len(k) > 32:
+                    continue
+                if k == "grade":
+                    if isinstance(v, str):
+                        clean[k] = v.strip()[:20]
                     continue
                 clean[k] = bool(v)
             u["settings"] = clean

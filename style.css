@@ -5501,3 +5501,11 @@ body.ui-dark .dict-out { background: rgba(30,44,70,.55); }
   margin-bottom: 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+
+  /* ---------------- 学龄段选择 ---------------- */
+  .grade-row {
+    margin: 0 0 4px;
+    display: flex;
+  }
+  .grade-row select { width: 100%; max-width: 320px; }
