@@ -7986,7 +7986,7 @@ vague | adj. 模糊的"></textarea>
         b.onclick = () => membersRevoke(b.dataset.revoke);
       });
     } catch (e) {
-      box.textContent = '加载失败';
+      box.textContent = '加载失败：' + ((e && e.message) || e || '未知');
     }
   }
 
@@ -8039,7 +8039,7 @@ vague | adj. 模糊的"></textarea>
         b.onclick = () => decideClaim(b.dataset.claimNo, 'reject');
       });
     } catch (e) {
-      box.textContent = '加载失败';
+      box.textContent = '加载失败：' + ((e && e.message) || e || '未知');
     }
   }
 
