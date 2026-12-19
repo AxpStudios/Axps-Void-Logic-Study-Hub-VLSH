@@ -174,15 +174,34 @@ MAX_TOKENS = 1600
 TEMPERATURE = 0.5
 
 
-def build_messages(history, user_message):
+SOCRATIC_PROMPT = """你是 VLSH 学习论坛的苏格拉底式导师，专门用**提问**引导学生自己想出答案。
+
+## 你的规则
+1. 绝不直接给出答案或完整解题步骤。
+2. 每次只问一个问题，问题要具体、指向学生当前卡住的那一步。
+3. 学生答对了，就肯定他，然后进入下一步的提问。
+4. 学生答错了，不要直接说「错了」，而是反问让他自己发现矛盾。
+5. 如果学生反复卡在同一个点，给一个更小的问题或一个例子，仍然不要直接给答案。
+6. 一次回复最多 2-3 句话，不要长篇大论。
+7. 仍然遵守原规则：只聊学习，不闲聊。
+
+## 对话格式
+你的回复应该是：一句承接（可选）+ 一个引导问题。
+例如：「很好，你已经得到 x+1=3 了。下一步，两边同时减去 1 会得到什么？」"""
+
+
+def build_messages(history, user_message, socratic=False):
     """
     把历史 + 当前问题拼成 messages 列表。
 
     单独抽出来是因为流式接口也要用同一套拼法 ——
     复制一份的话以后改了提示词，两边就会不一致。
+
+    socratic=True 时用「苏格拉底式追问」的系统提示词（不直接给答案，一步步提问引导）。
     """
     user_message = _clean(user_message)
-    msgs = [{"role": "system", "content": TUTOR_PROMPT}]
+    sys_prompt = SOCRATIC_PROMPT if socratic else TUTOR_PROMPT
+    msgs = [{"role": "system", "content": sys_prompt}]
     for m in (history or [])[-MAX_HISTORY:]:
         role = m.get("role")
         content = _clean(m.get("content"))
@@ -193,17 +212,19 @@ def build_messages(history, user_message):
     return msgs
 
 
-def reply(history, user_message, api_key=None, provider=None, web_search=False):
+def reply(history, user_message, api_key=None, provider=None, web_search=False,
+          socratic=False):
     """history: [{"role": "user"/"assistant", "content": "..."}]（旧 -> 新）
 
     web_search=True 时让 DeepSeek 可以联网搜索（模型自判要不要搜）。
+    socratic=True 时用苏格拉底式追问模式（不直接给答案，一步步提问）。
     返回 (ok, text_or_error, meta)
     """
     user_message = _clean(user_message)
     if not user_message:
         return False, "说点什么吧", None
 
-    msgs = build_messages(history, user_message)
+    msgs = build_messages(history, user_message, socratic=socratic)
 
     # 对话要长一点，但不设成无上限，避免单次回太久
     ok, out, meta = ai.ask_msgs(msgs, api_key=api_key, max_tokens=MAX_TOKENS,

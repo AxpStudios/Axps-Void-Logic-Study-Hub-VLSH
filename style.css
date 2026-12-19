@@ -5517,3 +5517,73 @@ body.ui-dark .dict-out { background: rgba(30,44,70,.55); }
     display: flex;
   }
   .grade-row select { width: 100%; max-width: 320px; }
+
+
+/* ---------------- 变式题 ---------------- */
+.fc-variant-out {
+  margin-top: 16px;
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.fc-variant-title {
+  font-weight: 700; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 6px;
+}
+.fc-variant-q { font-size: 14.5px; line-height: 1.7; margin-bottom: 10px; }
+.fc-variant-opts { display: flex; flex-direction: column; gap: 8px; }
+.fc-variant-opt { text-align: left; justify-content: flex-start; white-space: normal; }
+.fc-variant-opt.right { background: rgba(60,180,110,.18); border-color: #3cb46e; }
+.fc-variant-opt.wrong { background: rgba(220,90,90,.16); border-color: #c45555; }
+.fc-variant-opt.dead { cursor: default; }
+.fc-variant-explain {
+  margin-top: 10px; font-size: 13.5px; line-height: 1.7;
+  color: var(--ink-soft);
+}
+.fc-variant-out .a365-loading, .fc-variant-out .a365-err { margin-top: 6px; }
+
+
+/* ---------------- 每周学习报告 ---------------- */
+.weekly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 10px;
+}
+.weekly-item {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 10px 8px; border-radius: 10px;
+  background: rgba(120,140,180,.10);
+}
+.weekly-item b { font-size: 19px; color: var(--ink); }
+.weekly-item span { font-size: 12px; color: var(--ink-faint); }
+.weekly-summary {
+  margin-top: 12px; font-size: 13.5px; line-height: 1.7;
+  color: var(--ink-soft);
+}
+.weekly-summary:empty { display: none; }
+
+
+/* ---------------- 单词例句 ---------------- */
+.word-ex {
+  flex-basis: 100%;
+  font-size: 13px; line-height: 1.7; color: var(--ink-soft);
+  margin-top: 6px;
+}
+.word-ex:empty { display: none; }
+.word-ex b { color: var(--ink); }
+.word-ex .hint { color: var(--ink-faint); font-size: 12.5px; }
+
+
+/* ---------------- GitHub 仓库摘要卡 ---------------- */
+.gh-repo {
+  display: block; padding: 10px 12px; margin-bottom: 8px;
+  border-radius: 10px; border: 1px solid rgba(120,140,180,.25);
+  background: rgba(120,140,180,.08); text-decoration: none;
+  color: inherit;
+}
+.gh-repo:hover { background: rgba(120,140,180,.16); }
+.gh-repo-name { font-size: 14px; }
+.gh-repo-star { color: var(--ink-faint); font-size: 12px; }
+.gh-repo-sum { font-size: 13px; line-height: 1.6; color: var(--ink-soft); margin-top: 4px; }
+.gh-repo-desc { font-size: 12.5px; color: var(--ink-faint); margin-top: 2px; }
+.gh-repo-lang { font-size: 12px; color: var(--ink-faint); margin-top: 2px; }

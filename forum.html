@@ -741,6 +741,10 @@
             <span>联网搜索</span>
             <span class="chat-websearch-count" id="webSearchCount"></span>
           </label>
+          <label class="chat-websearch" id="socraticLab" title="不直接给答案，用提问一步步引导你自己想出来">
+            <input type="checkbox" id="chatSocratic">
+            <span>苏格拉底模式</span>
+          </label>
           <span>只聊学习和研究。闲聊、游戏娱乐会被拒绝。（Enter 发送，Ctrl/⌘/Shift + Enter 换行）</span>
         </div>
       </div>
@@ -1211,6 +1215,11 @@ vague | adj. 模糊的"></textarea>
             <span>多</span>
           </div>
         </div>
+
+        <div class="gh-heat-wrap" id="ghReposWrap" hidden>
+          <div class="gh-heat-title"><span>我的仓库</span></div>
+          <div id="ghRepos"></div>
+        </div>
       </div>
 
 <div class="glass profile-card">
@@ -1300,6 +1309,22 @@ vague | adj. 模糊的"></textarea>
       </div>
       <div class="bm-list" id="bmList"></div>
       <div id="bmPager" style="display:flex;gap:8px;justify-content:center;margin-top:14px"></div>
+    </div>
+
+    <!-- 本周学习报告 -->
+    <div class="glass panel" style="margin-top:16px;padding:16px" id="weeklyCard">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <b style="font-size:15px">本周学习报告</b>
+        <span class="hintline" style="font-size:12px;color:var(--ink-faint)" id="weeklyRange"></span>
+        <div style="flex:1"></div>
+        <button class="btn btn-sm btn-ghost" id="btnWeeklyRefresh">刷新</button>
+      </div>
+      <div class="weekly-grid" id="weeklyGrid"><div class="empty">正在加载…</div></div>
+      <div class="weekly-summary" id="weeklySummary"></div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-ai365" id="btnWeeklyComment">AI 点评</button>
+        <span class="hintline" id="weeklyComment" style="font-size:13px;color:var(--ink-faint)"></span>
+      </div>
     </div>
 
     <!-- 今日复习（错题本 / SRS） -->
@@ -1617,6 +1642,12 @@ vague | adj. 模糊的"></textarea>
         <div class="acts">
           <button class="btn btn-sm" id="btnAiTest">测试连通</button>
         </div>
+      </div>
+
+      <div class="glass" style="padding:16px;margin-top:12px">
+        <div class="t" style="font-weight:700;margin-bottom:8px">AI 缓存命中率</div>
+        <div class="s" id="aiCacheLine" style="font-size:13px;color:var(--ink-faint)">读取中…</div>
+        <div class="hint" id="aiCacheHint" style="margin-top:6px"></div>
       </div>
       <div class="glass" style="padding:16px;margin-top:12px">
         <div class="field">
@@ -5372,7 +5403,11 @@ vague | adj. 模糊的"></textarea>
       '<div class="cf">' + esc(c.front) + '</div>' +
       '<div class="cb" style="display:none">' + esc(c.back) + '</div>' +
       '<div class="flip-hint">点一下看答案</div>' +
-      '</div>').join('') + '</div>';
+      '</div>').join('') + '</div>' +
+      '<div style="margin-top:12px;display:flex;gap:8px;align-items:center">' +
+        '<button class="btn btn-sm btn-ai365" id="btnCardsToFlash">一键加入错题本</button>' +
+        '<span class="hint" id="btnCardsToFlashMsg"></span>' +
+      '</div>';
   }
 
   function bindCards() {
@@ -5385,6 +5420,27 @@ vague | adj. 模糊的"></textarea>
         if (hint) hint.textContent = el.classList.contains('flipped') ? '再点收起' : '点一下看答案';
       };
     });
+    const b = $('btnCardsToFlash');
+    if (b) {
+      b.onclick = async () => {
+        const pid = state.post && state.post.id;
+        if (!pid) { toast('先打开一篇帖子', true); return; }
+        b.disabled = true;
+        const msg = $('btnCardsToFlashMsg');
+        if (msg) msg.textContent = '正在加入…';
+        try {
+          const r = await api('/api/ai/cards-to-flash', {
+            method: 'POST', body: { id: pid } });
+          if (!r.ok) { if (msg) msg.textContent = r.error || '失败'; return; }
+          if (msg) msg.textContent = '已加入 ' + (r.added || 0) + ' 张';
+          toast('已加入错题本 ' + (r.added || 0) + ' 张');
+        } catch (e) {
+          if (msg) msg.textContent = '失败';
+        } finally {
+          b.disabled = false;
+        }
+      };
+    }
   }
 
   // ---- 关键词
@@ -6001,8 +6057,47 @@ vague | adj. 模糊的"></textarea>
     // 错题本 + 徽章
     refreshFlashUI();
     refreshBadgeUI();
+    loadWeekly();
     // GitHub 卡片（没绑定就显示绑定表单）
     if (!ghState.loaded) { ghState.loaded = true; loadGithub(); }
+  }
+
+  // 每周学习报告
+  const WEEKLY_ITEMS = [
+    ['posts', '发帖'], ['replies', '回复'], ['focus_minutes', '专注分钟'],
+    ['daily_answered', '每日一题'], ['checkins', '签到天数'],
+    ['ai_calls', 'AI 调用'], ['points_delta', '积分变化'],
+  ];
+
+  async function loadWeekly() {
+    const box = $('weeklyGrid');
+    if (!box) return;
+    try {
+      const r = await api('/api/me/weekly');
+      if (!r.ok) { box.textContent = r.error || '加载失败'; return; }
+      const range = $('weeklyRange');
+      if (range) range.textContent = (r.week_start || '') + ' 起';
+      box.innerHTML = WEEKLY_ITEMS.map(function (it) {
+        const v = Number(r[it[0]] || 0);
+        return '<div class="weekly-item"><b>' + v + '</b><span>' + it[1] + '</span></div>';
+      }).join('');
+      const sum = $('weeklySummary');
+      if (sum) sum.textContent = r.summary || '';
+    } catch (e) {
+      box.textContent = '加载失败';
+    }
+  }
+
+  async function weeklyComment() {
+    const out = $('weeklyComment');
+    if (!out) return;
+    out.textContent = 'AI 正在点评…';
+    try {
+      const r = await api('/api/me/weekly/comment', { method: 'POST', body: {} });
+      out.textContent = r.ok ? (r.comment || '') : (r.error || '点评失败');
+    } catch (e) {
+      out.textContent = '点评失败';
+    }
   }
 
   // 头像：选图 → 压缩 → 存 data URL
@@ -8050,6 +8145,19 @@ vague | adj. 模糊的"></textarea>
       ? '当前已配置，留空则不修改'
       : '粘贴 DeepSeek API Key';
     $('dsMsg').textContent = '';
+
+    // 统一 AI 缓存命中率
+    try {
+      const cs = await adminApi('/api/ai/cache-stats');
+      if (cs.ok) {
+        const h = cs.hits || 0, m = cs.misses || 0, r2 = cs.hit_rate || 0;
+        $('aiCacheLine').textContent =
+          '命中 ' + h + ' 次 · 未命中 ' + m + ' 次 · 命中率 ' + r2 + '%';
+        $('aiCacheHint').textContent =
+          '缓存里现有 ' + (cs.entries || 0) + ' 条；文章摘要缓存 ' +
+          (cs.cached || 0) + ' / ' + (cs.total || 0) + ' 篇';
+      }
+    } catch (e) {}
   }
 
   async function saveDsSettings() {
@@ -8381,6 +8489,7 @@ vague | adj. 模糊的"></textarea>
     try {
       const token = localStorage.getItem('xxwz_token') || '';
       const wsOn = !!($('chatWebSearch') && $('chatWebSearch').checked);
+      const socOn = !!($('chatSocratic') && $('chatSocratic').checked);
       const resp = await fetch('/api/chat/stream', {
         method: 'POST',
         headers: Object.assign(
@@ -8388,7 +8497,8 @@ vague | adj. 模糊的"></textarea>
           token ? { 'Authorization': 'Bearer ' + token } : {}),
         body: JSON.stringify(Object.assign(
           sid ? { message: text, sessionId: sid } : { message: text },
-          wsOn ? { web_search: true } : {})),
+          wsOn ? { web_search: true } : {},
+          socOn ? { socratic: true } : {})),
       });
 
       // 非 200：普通错误（限流、未登录等），按 JSON 处理
@@ -9002,6 +9112,10 @@ on('graphFilter', () => {
     // 错题本刷新
     on('btnFcRefresh', () => { refreshFlashUI(); toast('已刷新'); });
 
+    // 本周学习报告
+    on('btnWeeklyRefresh', () => { loadWeekly(); toast('已刷新'); });
+    on('btnWeeklyComment', () => weeklyComment());
+
     on('btnBell', openInbox);
     on('btnInboxBack', () => { loadStats(); loadList(); show('list'); });
     on('btnInboxReadAll', async () => {
@@ -9040,6 +9154,11 @@ on('graphFilter', () => {
     if ($('chatWebSearch')) {
       $('chatWebSearch').onchange = () => {
         $('webSearchLab').classList.toggle('on', $('chatWebSearch').checked);
+      };
+    }
+    if ($('chatSocratic')) {
+      $('chatSocratic').onchange = () => {
+        $('socraticLab').classList.toggle('on', $('chatSocratic').checked);
       };
     }
     if ($('btnTutorBack')) $('btnTutorBack').onclick = () => show('list');
@@ -9280,7 +9399,10 @@ on('graphFilter', () => {
             '<span class="m">' + escHtml(c.meaning) + '</span>' +
             '<span class="d' + (due ? ' due' : '') + '">' +
               (due ? '待复习' : (c.interval || 0) + ' 天后') + '</span>' +
+            '<button data-ex="' + escHtml(c.id) + '" data-w="' + escHtml(c.word) + '" title="生成例句">例</button>' +
+            '<button data-say="' + escHtml(c.word) + '" title="朗读">🔊</button>' +
             '<button data-del="' + escHtml(c.id) + '" title="删除">✕</button>' +
+            '<div class="word-ex" id="wex-' + escHtml(c.id) + '"></div>' +
           '</div>';
         }
         const subj = c.subject === 'english' ? '英语' : '语文';
@@ -9301,7 +9423,47 @@ on('graphFilter', () => {
           loadMemoryOverview();
         };
       });
+      box.querySelectorAll('[data-ex]').forEach(b => {
+        b.onclick = () => genWordExample(b.dataset.ex, b.dataset.w);
+      });
+      box.querySelectorAll('[data-say]').forEach(b => {
+        b.onclick = () => sayWord(b.dataset.say);
+      });
     });
+  }
+
+  // 生成单词例句（英语 / 日语）
+  async function genWordExample(cid, word) {
+    const box = $('wex-' + cid);
+    if (!box) return;
+    box.textContent = '生成中…';
+    const isJa = /[\u3040-\u30ff]/.test(word);
+    try {
+      const r = await api('/api/word/example', {
+        method: 'POST', body: { word, lang: isJa ? 'ja' : 'en' } });
+      if (!r.ok) { box.textContent = r.error || '生成失败'; return; }
+      let h = '';
+      if (r.kana) h += '<div><b>假名：</b>' + escHtml(r.kana) + (r.romaji ? '（' + escHtml(r.romaji) + '）' : '') + '</div>';
+      if (r.pos) h += '<div><b>词性：</b>' + escHtml(r.pos) + '</div>';
+      if (r.example) h += '<div><b>例句：</b>' + escHtml(r.example) +
+        (r.example_trans ? '<br><span class="hint">' + escHtml(r.example_trans) + '</span>' : '') + '</div>';
+      if (r.synonyms && r.synonyms.length) h += '<div><b>近义词：</b>' + r.synonyms.map(escHtml).join('、') + '</div>';
+      box.innerHTML = h || '没有生成内容';
+    } catch (e) {
+      box.textContent = '生成失败';
+    }
+  }
+
+  // 朗读单词（浏览器 speechSynthesis，免费用）
+  function sayWord(w) {
+    try {
+      if (!window.speechSynthesis) { toast('浏览器不支持朗读'); return; }
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(w);
+      u.lang = /[\u3040-\u30ff]/.test(w) ? 'ja-JP' : 'en-US';
+      u.rate = 0.9;
+      speechSynthesis.speak(u);
+    } catch (e) {}
   }
 
   function switchMemTab(tab) {
@@ -10028,6 +10190,27 @@ function renderGithub(d) {
   }
 
   renderHeatmap((g.heatmap && g.heatmap.days) || []);
+
+  // 仓库摘要卡（GLM 一句话简介，缓存 24h）
+  (async function loadGithubRepos() {
+    var wrap = $('ghReposWrap'), box = $('ghRepos');
+    if (!box) return;
+    try {
+      var r = await api('/api/github/repos');
+      if (!r || !r.ok || !(r.repos || []).length) { if (wrap) wrap.hidden = true; return; }
+      if (wrap) wrap.hidden = false;
+      box.innerHTML = r.repos.map(function (rp) {
+        return '<a class="gh-repo" href="' + escHtml(rp.url || '#') + '" target="_blank" rel="noopener">' +
+          '<div class="gh-repo-name"><b>' + escHtml(rp.full_name || '') + '</b>' +
+            (rp.stars != null ? ' <span class="gh-repo-star">★ ' + rp.stars + '</span>' : '') +
+          '</div>' +
+          (rp.summary ? '<div class="gh-repo-sum">' + escHtml(rp.summary) + '</div>' : '') +
+          (rp.description ? '<div class="gh-repo-desc">' + escHtml(rp.description) + '</div>' : '') +
+          (rp.language ? '<div class="gh-repo-lang">' + escHtml(rp.language) + '</div>' : '') +
+        '</a>';
+      }).join('');
+    } catch (e) { if (wrap) wrap.hidden = true; }
+  })();
 }
 
 function renderHeatmap(days) {
@@ -10680,9 +10863,13 @@ async function openShop() {
           '<div class="fc-face fc-back">' +
             '<div class="fc-a">' + escHtml(c.answer) + '</div>' +
             '<div class="fc-hint">点一下就翻回去</div>' +
+            '<button class="btn btn-sm btn-ai365" id="fcVariant" type="button" ' +
+              'onclick="event.stopPropagation(); genVariant(\'' + esc(c.id) + '\')">' +
+              '生成变式题</button>' +
           '</div>' +
         '</div>' +
-      '</div>';
+      '</div>' +
+      '<div id="fcVariantOut" class="fc-variant-out"></div>';
 
     const card = $('fcCard');
     if (card) card.onclick = () => card.classList.toggle('flipped');
@@ -10722,6 +10909,51 @@ async function openShop() {
       onFlashDone();
     } else {
       renderFlashcard();
+    }
+  }
+
+  // 从当前错题生成一道变式题（走 GLM，按错题 id 缓存，同一错题只生成一次）
+  async function genVariant(cardId) {
+    const out = $('fcVariantOut');
+    if (!out) return;
+    out.innerHTML = '<div class="a365-loading"><div class="spin"></div>AI 正在生成变式题…</div>';
+    try {
+      const r = await api('/api/flashcard/variant', {
+        method: 'POST', body: { id: cardId } });
+      if (!r.ok) { out.innerHTML = '<div class="a365-err">' + esc(r.error || '生成失败') + '</div>'; return; }
+      const v = r.variant || {};
+      const opts = v.options || [];
+      let html = '<div class="fc-variant-title">变式题' +
+        (r.cached ? ' <span class="hintline">（之前生成过，来自缓存）</span>' : '') +
+        '</div><div class="fc-variant-q">' + esc(v.question || '') + '</div>';
+      html += '<div class="fc-variant-opts">';
+      opts.forEach(function (o, i) {
+        html += '<button class="btn btn-sm fc-variant-opt" data-i="' + i + '">' +
+          String.fromCharCode(65 + i) + '. ' + esc(o) + '</button>';
+      });
+      html += '</div><div class="fc-variant-explain" hidden></div>';
+      out.innerHTML = html;
+      const right = Number(v.answer != null ? v.answer : 0);
+      out.querySelectorAll('.fc-variant-opt').forEach(function (b) {
+        b.onclick = function () {
+          const i = Number(b.dataset.i);
+          out.querySelectorAll('.fc-variant-opt').forEach(function (x) {
+            x.classList.add('dead');
+            if (Number(x.dataset.i) === right) x.classList.add('right');
+            else if (Number(x.dataset.i) === i) x.classList.add('wrong');
+            x.disabled = true;
+          });
+          const ex = out.querySelector('.fc-variant-explain');
+          if (ex) {
+            ex.hidden = false;
+            ex.textContent = (i === right ? '✓ 答对了。' : '✗ 正确答案是 ' +
+              String.fromCharCode(65 + right) + '。') +
+              (v.explain ? '　' + v.explain : '');
+          }
+        };
+      });
+    } catch (e) {
+      out.innerHTML = '<div class="a365-err">生成失败</div>';
     }
   }
 

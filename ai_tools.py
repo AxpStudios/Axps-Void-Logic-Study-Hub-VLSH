@@ -401,6 +401,110 @@ def dict_lookup(word, provider=None):
     return True, {"word": word, "text": out, "model": (meta or {}).get("model", "")}
 
 
+# ------------------------------------------------------------------ 单词例句
+WORD_EX_SYS = (
+    "你是语言学习助手，服务对象是学英语 / 日语的学生。\n"
+    "用户会给你一个单词，请输出它的学习资料，严格用 JSON：\n"
+    "{\"example\":\"一个例句\",\"example_trans\":\"例句的中文翻译\","
+    "\"pos\":\"词性\",\"synonyms\":[\"近义词1\",\"近义词2\"]}\n"
+    "如果是日语词，再加两个字段：\n"
+    "\"kana\":\"假名\",\"romaji\":\"罗马音\"\n"
+    "规则：\n"
+    "1. 例句要自然、体现这个词的常见用法\n"
+    "2. 只输出 JSON，不要多余文字\n"
+    "3. 不确定的字段填空字符串或空数组"
+)
+
+
+def word_example(word, lang="en", provider=None):
+    """给单词生成例句 / 词性 / 近义词（日语带假名罗马音）。
+    返回 (ok, dict 或错误)。lang: 'en' 或 'ja'。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    w = _clip(word, 80)
+    if not w:
+        return False, "没有单词"
+    user = w + ("\n（这是一个日语词）" if lang == "ja" else "")
+    ok, text, meta = ai.ask_msgs(
+        [{"role": "system", "content": WORD_EX_SYS},
+         {"role": "user", "content": user}],
+        max_tokens=400, temperature=0.4, provider=provider)
+    if not ok:
+        return False, text
+    data = _extract_json(text)
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    out = {
+        "example": _clip(data.get("example"), 300),
+        "example_trans": _clip(data.get("example_trans"), 200),
+        "pos": _clip(data.get("pos"), 40),
+        "synonyms": [str(x) for x in (data.get("synonyms") or [])][:5],
+    }
+    if lang == "ja":
+        out["kana"] = _clip(data.get("kana"), 40)
+        out["romaji"] = _clip(data.get("romaji"), 60)
+    return True, out
+
+
+# ------------------------------------------------------------------ 变式题
+VARIANT_SYS = (
+    "你是出题助手。用户给你一道错题（题干+答案/解析），请围绕同一个知识点"
+    "生成 1 道变式题，换一个问法或换个数值，不能照抄原题。\n"
+    "规则：\n"
+    "1. 只考原题同一个知识点，难度相当\n"
+    "2. 4 个选项，只有一个正确\n"
+    "3. 选项内容不要带 A./B. 之类字母前缀\n"
+    "4. 严格输出 JSON，不要多余文字\n"
+    "格式：{\"question\":\"题干\",\"options\":[\"A项\",\"B项\",\"C项\",\"D项\"],"
+    "\"answer\":0,\"explain\":\"解析\"}\n"
+    "answer 是正确选项的下标（0 开始）。"
+)
+
+
+def variant(question, answer_hint="", provider=None):
+    """按错题生成一道变式题。返回 (ok, {question, options, answer, explain} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    q = _clip(question, 1000)
+    if not q:
+        return False, "原题是空的"
+    hint = _clip(answer_hint, 500)
+    user = "原题：%s\n%s" % (q, ("原题答案/解析：%s" % hint) if hint else "")
+
+    ok, text, meta = ai.ask_msgs(
+        [{"role": "system", "content": VARIANT_SYS},
+         {"role": "user", "content": user}],
+        max_tokens=900, temperature=0.4,
+        provider=provider,
+    )
+    if not ok:
+        return False, text
+    data = _extract_json(text)
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    def _strip_opt(x):
+        # 模型有时会给选项加「A. 」「A、」前缀，前端会再拼一次字母，去掉免得重复
+        t = str(x).strip()
+        return re.sub(r"^[A-Da-d][\.\、\)）:：]\s*", "", t).strip()
+    opts = [_strip_opt(o) for o in (data.get("options") or [])
+            if str(o).strip()][:4]
+    if len(opts) < 2:
+        return False, "选项少于 2 个"
+    try:
+        ans = int(data.get("answer", 0))
+    except (TypeError, ValueError):
+        ans = 0
+    if ans < 0 or ans >= len(opts):
+        ans = 0
+    return True, {
+        "question": _clip(data.get("question"), 500),
+        "options": opts,
+        "answer": ans,
+        "explain": _clip(data.get("explain"), 500),
+        "model": (meta or {}).get("model", ""),
+    }
+
+
 # ------------------------------------------------------------------ 学习卡
 CARDS_SYS = (
     "你是学习助手，把帖子内容提炼成便于复习的记忆卡片。\n"

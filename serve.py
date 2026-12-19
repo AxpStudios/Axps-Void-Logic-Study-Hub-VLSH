@@ -623,6 +623,28 @@ def _daily_grade_cfg(grade):
     return _DAILY_GRADE_CFG.get(g) or _DAILY_DEFAULT_CFG
 
 
+def _weekly_summary_text(rp):
+    """每周报告的模板总结（不调 AI）。"""
+    if not rp:
+        return ""
+    bits = []
+    if rp.get("posts"):
+        bits.append("发帖 %d 篇" % rp["posts"])
+    if rp.get("replies"):
+        bits.append("回复 %d 条" % rp["replies"])
+    if rp.get("focus_minutes"):
+        bits.append("专注 %d 分钟" % rp["focus_minutes"])
+    if rp.get("daily_answered"):
+        bits.append("答题 %d 道（对 %d）" % (rp["daily_answered"], rp.get("daily_correct", 0)))
+    if rp.get("checkins"):
+        bits.append("签到 %d 天" % rp["checkins"])
+    if rp.get("ai_calls"):
+        bits.append("AI 调用 %d 次" % rp["ai_calls"])
+    if not bits:
+        return "本周还没有学习记录，下周开始动起来吧！"
+    return "本周你" + "，".join(bits) + "。"
+
+
 def _settings_str(u, key):
     """读 settings 里的字符串值；bool / None / 非字符串一律当空串。
     历史上 update_profile 会把字符串设置转成 bool（True），直接 .strip() 会 500。"""
@@ -1264,6 +1286,51 @@ def h_GET_api_me_stats(app, ctx):
         "SELECT COUNT(*) FROM replies WHERE uid=?", (u["id"],)).fetchone()[0]
     return app._ok(postCount=n_posts, replyCount=n_replies)
 
+@route("GET", "/api/me/weekly")
+def h_GET_api_me_weekly(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 每周学习报告：先本地统计（不调 AI），模板生成一句话总结
+    u = app._need_user()
+    if not u:
+        return None
+    rp = db_mod.weekly_report(u["id"])
+    rp["summary"] = _weekly_summary_text(rp)
+    return app._ok(**rp)
+
+@route("POST", "/api/me/weekly/comment")
+def h_POST_api_me_weekly_comment(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 用户点「AI 点评」才调 GLM 润色 100 字
+    u = app._need_user()
+    if not u:
+        return None
+    if not ai.load_config().get("enabled"):
+        return app._err("AI 功能未启用", 503)
+    if not ai.is_configured("glm"):
+        return app._err("站长还没配置 AI Key", 503)
+    limited, wait = ai.rate_limited_tool(u["id"], "tutor")
+    if limited:
+        return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
+    rp = db_mod.weekly_report(u["id"])
+    prompt = ("这是一个学习者的本周数据，请用 100 字左右给一段鼓励性点评：\n"
+              "发帖 %d，回复 %d，专注 %d 分钟，答题 %d 道（对 %d），"
+              "积分变化 %d，AI 调用 %d 次，签到 %d 天。\n"
+              "要求：先肯定亮点，再提一点改进建议，语气友好。"
+              % (rp.get("posts", 0), rp.get("replies", 0),
+                 rp.get("focus_minutes", 0), rp.get("daily_answered", 0),
+                 rp.get("daily_correct", 0), rp.get("points_delta", 0),
+                 rp.get("ai_calls", 0), rp.get("checkins", 0)))
+    try:
+        ok, text, meta = ai.ask_msgs(
+            [{"role": "user", "content": prompt}],
+            max_tokens=300, temperature=0.6, provider="glm")
+    except Exception:
+        traceback.print_exc()
+        return app._err("AI 调用出错", 502)
+    if not ok:
+        return app._err(str(text) or "点评失败", 502)
+    return app._ok(comment=text, model=(meta or {}).get("model", ""))
+
 @route("GET", "/api/about")
 def h_GET_api_about(app, ctx):
     q, body = ctx["q"], ctx["body"]
@@ -1792,6 +1859,23 @@ def h_GET_api_github(app, ctx):
                     cached=meta.get("cached", False),
                     stale=meta.get("stale", False),
                     age=meta.get("age", 0))
+
+@route("GET", "/api/github/repos")
+def h_GET_api_github_repos(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # GitHub 仓库摘要卡：仓库元数据 + 语言 + GLM 一句话简介（缓存 24h）
+    target = (q.get("user") or "").strip()
+    u = app._user()
+    if not target:
+        if not u:
+            return app._err("请先登录", 401)
+        target = github_data.bound_name(u["id"])
+        if not target:
+            return app._ok(bound=False, repos=[])
+    ok, data = github_data.repos(target)
+    if not ok:
+        return app._err(str(data), 502)
+    return app._ok(bound=True, repos=data.get("repos") or [])
 
 @route("GET", "/api/graph")
 def h_GET_api_graph(app, ctx):
@@ -2339,6 +2423,51 @@ def h_POST_api_flashcard_add(app, ctx):
     new_b = db_mod.check_badges(u["id"])
     return app._ok(card=res, newBadges=new_b)
 
+@route("POST", "/api/flashcard/variant")
+def h_POST_api_flashcard_variant(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 从一道错题生成同知识点的变式题（走 GLM，按错题 id 缓存）
+    u = app._need_user()
+    if not u:
+        return None
+    if not ai.load_config().get("enabled"):
+        return app._err("AI 功能未启用", 503)
+    if not ai.is_configured(app._ai_provider(u)):
+        ok2, why2 = app._ai_ready(u)
+        return app._err(why2 or "AI 不可用", 503)
+    sid = (body.get("id") or "").strip()
+    if not sid:
+        return app._err("缺错题 id")
+    cards = db_mod.flash_list(u["id"], due_only=False, limit=500)
+    src = None
+    for c in cards or []:
+        if c.get("id") == sid:
+            src = c
+            break
+    if not src:
+        return app._err("错题不存在", 404)
+
+    # 按错题 id 缓存：已经有了就直接返回（同一错题只生成一次）
+    cached = db_mod.quiz_bank_get(u["id"], sid)
+    if cached:
+        return app._ok(variant=cached, cached=True)
+
+    try:
+        ok, res = ai_tools.variant(src.get("question", ""),
+                                   src.get("answer", ""), provider="glm")
+    except Exception:
+        traceback.print_exc()
+        return app._err("AI 调用出错", 502)
+    if not ok:
+        return app._err(str(res) or "生成失败", 502)
+    ok2, item = db_mod.quiz_bank_add(
+        u["id"], sid, res.get("question", ""), res.get("options") or [],
+        res.get("answer", 0), res.get("explain", ""))
+    if not ok2:
+        return app._err(str(item) or "保存失败", 500)
+    return app._ok(variant=item, cached=False,
+                   model=res.get("model", ""))
+
 @route("POST", "/api/flashcard/review")
 def h_POST_api_flashcard_review(app, ctx):
     q, body = ctx["q"], ctx["body"]
@@ -2451,6 +2580,41 @@ def h_POST_api_shop_use(app, ctx):
         return app._ok(note="下次签到积分翻倍")
 
     return app._err("这件商品没有需要手动使用的效果", 400)
+
+@route("POST", "/api/word/example")
+def h_POST_api_word_example(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 给单词生成例句 / 词性 / 近义词（日语带假名罗马音）。
+    # 结果按「语言 + 单词」缓存到 word_cache，多个用户查同一个词不重复调模型。
+    u = app._need_user()
+    if not u:
+        return None
+    if not ai.load_config().get("enabled"):
+        return app._err("AI 功能未启用", 503)
+    if not ai.is_configured("glm"):
+        return app._err("站长还没配置 AI Key", 503)
+    word = (body.get("word") or "").strip()
+    if not word:
+        return app._err("没有单词")
+    lang = (body.get("lang") or "en").strip().lower()
+    if lang not in ("en", "ja"):
+        lang = "en"
+    ckey = "word:%s:%s" % (lang, word.lower())
+    cached = db_mod.word_cache_get(ckey)
+    if cached:
+        return app._ok(**cached["data"], cached=True)
+    limited, wait = ai.rate_limited_tool(u["id"], "dict")
+    if limited:
+        return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
+    try:
+        ok, res = ai_tools.word_example(word, lang=lang, provider="glm")
+    except Exception:
+        traceback.print_exc()
+        return app._err("AI 调用出错", 502)
+    if not ok:
+        return app._err(str(res) or "生成失败", 502)
+    db_mod.word_cache_put(ckey, res)
+    return app._ok(**res, cached=False)
 
 @route("POST", "/api/word/add")
 def h_POST_api_word_add(app, ctx):
@@ -2890,7 +3054,8 @@ def h_POST_api_chat_send(app, ctx):
 
     ok, out, meta = tutor.reply(history, text,
                                 provider=app._chat_provider(u, web_search=ws_on),
-                                web_search=ws_on)
+                                web_search=ws_on,
+                                socratic=bool(body.get("socratic")))
     if not ok:
         # 失败了不落库，避免留下一问一空的残片
         return app._err(out or "AI 回复失败", 502)
@@ -2999,7 +3164,8 @@ def h_POST_api_chat_stream(app, ctx):
 
     try:
         for kind, piece in ai.ask_msgs_stream(
-                tutor.build_messages(history, text),
+                tutor.build_messages(history, text,
+                                     socratic=bool(body.get("socratic"))),
                 max_tokens=tutor.MAX_TOKENS,
                 temperature=tutor.TEMPERATURE,
                 provider=app._chat_provider(u, web_search=ws_on),
@@ -3459,6 +3625,56 @@ def h_POST_api_ai_summarize(app, ctx):
 
     return app._ok(summary=out, model=model,
                     usage=(meta or {}).get("usage") or {}, cached=False)
+
+@route("POST", "/api/ai/cards-to-flash")
+def h_POST_api_ai_cards_to_flash(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    # 帖子一键转闪卡：从帖子提取 3-5 张问答卡，存进 flashcards（SM-2 排期）
+    u = app._need_user()
+    if not u:
+        return None
+    if not ai.load_config().get("enabled"):
+        return app._err("AI 功能未启用", 503)
+    if not ai.is_configured(app._ai_provider(u)):
+        ok2, why2 = app._ai_ready(u)
+        return app._err(why2 or "AI 不可用", 503)
+    pid = (body.get("id") or "").strip()
+    if not pid:
+        return app._err("缺帖子 id")
+    post = fm.get_post(pid)
+    if not post:
+        return app._err("帖子不存在", 404)
+    title = post.get("title", "") or ""
+    text = post.get("body", "") or ""
+    if not text.strip():
+        return app._err("帖子没有正文内容")
+    limited, wait = ai.rate_limited_tool(u["id"], "cards")
+    if limited:
+        return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
+    try:
+        ok, res = ai_tools.cards(title, text, provider=app._ai_provider(u))
+    except Exception:
+        traceback.print_exc()
+        return app._err("AI 调用出错", 502)
+    if not ok:
+        return app._err(str(res) or "生成失败", 502)
+    cards = (res or {}).get("cards") or []
+    if not cards:
+        return app._err("没生成出卡片")
+    added = 0
+    for c in cards:
+        q_ = (c.get("front") or "").strip()
+        a_ = (c.get("back") or "").strip()
+        if not q_ or not a_:
+            continue
+        try:
+            ok2, _r = db_mod.flash_add(u["id"], q_, a_, pid)
+            if ok2:
+                added += 1
+        except Exception:
+            pass
+    new_b = db_mod.check_badges(u["id"])
+    return app._ok(added=added, total=len(cards), newBadges=new_b)
 
 @route("POST", "/api/ai/cache-stats")
 def h_POST_api_ai_cache_stats(app, ctx):

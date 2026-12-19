@@ -228,3 +228,90 @@ def bound_name(uid):
     if isinstance(st, dict):
         return str(st.get("github") or "")
     return ""
+
+
+# ---------------------------------------------------------------- 仓库摘要卡
+REPOS_TTL = 24 * 3600  # 仓库卡缓存 24h
+README_CHARS = 2000
+
+
+def _fetch_readme(full_name):
+    """取仓库 README 前 2000 字。拿不到返回空串。"""
+    try:
+        url = "https://api.github.com/repos/%s/readme" % full_name
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("User-Agent", _UA)
+        req.add_header("Accept", "application/vnd.github.raw")
+        with urllib.request.urlopen(req, timeout=12) as r:
+            raw = r.read().decode("utf-8", "replace")
+        return raw[:README_CHARS]
+    except Exception:
+        return ""
+
+
+def repos(username, limit=6):
+    """取某人的仓库：元数据 + 语言统计 + GLM 生成的一句话摘要（60 字）。
+
+    缓存 24h，按「star 数 + 描述」变化才重新生成摘要。
+    返回 (ok, {"repos": [...], "cached": bool} 或错误)。
+    """
+    name = (username or "").strip()
+    if not NAME_RE.match(name):
+        return False, "GitHub 用户名格式不对"
+
+    import ai_summary as ai
+    import db as _db
+
+    base = "https://api.github.com"
+    ok, raw, _st = _get(base + "/users/" + urllib.parse.quote(name) +
+                        "/repos?per_page=%d&sort=pushed" % limit)
+    if not ok or not isinstance(raw, list):
+        return False, str(raw)
+
+    out = []
+    for r in raw[:limit]:
+        if not isinstance(r, dict):
+            continue
+        full = r.get("full_name") or ""
+        if not full:
+            continue
+        stars = int(r.get("stargazers_count") or 0)
+        desc = (r.get("description") or "").strip()
+        lang = r.get("language") or ""
+        # 缓存 key：仓库全名 + star 数 + 描述哈希（star/描述变了就重新生成）
+        fp = "%s|%d|%s" % (full, stars, desc[:80])
+        ckey = "ghrepo:%s" % full.lower()
+        cached = _db.github_cache_get(ckey)
+        if cached and cached["data"].get("fp") == fp:
+            summary = cached["data"].get("summary", "")
+            out.append({"full_name": full, "stars": stars,
+                        "description": desc, "language": lang,
+                        "url": r.get("html_url") or ("https://github.com/" + full),
+                        "summary": summary, "cached": True})
+            continue
+
+        # 重新生成摘要：元数据 + README 前 2000 字
+        readme = _fetch_readme(full) if ai.is_configured("glm") else ""
+        summary = ""
+        if ai.is_configured("glm"):
+            prompt = ("仓库：%s\n描述：%s\n语言：%s\n\nREADME 前 2000 字：\n%s\n\n"
+                      "请用 60 字以内的一句话简介这个仓库，只输出这句话。"
+                      % (full, desc, lang, readme))
+            try:
+                ok2, text, _meta = ai.ask_msgs(
+                    [{"role": "user", "content": prompt}],
+                    max_tokens=150, temperature=0.3, provider="glm")
+                if ok2:
+                    summary = (text or "").strip()[:120]
+            except Exception:
+                summary = ""
+        try:
+            _db.github_cache_put(ckey, {"fp": fp, "summary": summary})
+        except Exception:
+            pass
+        out.append({"full_name": full, "stars": stars,
+                    "description": desc, "language": lang,
+                    "url": r.get("html_url") or ("https://github.com/" + full),
+                    "summary": summary, "cached": False})
+
+    return True, {"repos": out}

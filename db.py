@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS ai_cache (
     postId    TEXT NOT NULL DEFAULT '',
     payload   TEXT NOT NULL,
     model     TEXT NOT NULL DEFAULT '',
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_posts_category   ON posts(category);
@@ -207,6 +208,21 @@ CREATE TABLE IF NOT EXISTS word_cards (
 CREATE INDEX IF NOT EXISTS idx_word_due ON word_cards(uid, next_review_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_word_uniq ON word_cards(uid, book, word);
 
+-- 单词例句缓存：按语言+单词缓存 AI 生成结果（例句 / 词性 / 近义词 / 日语假名罗马音）。
+-- 多个用户查同一个词不重复调模型。
+CREATE TABLE IF NOT EXISTS word_cache (
+    ckey      TEXT PRIMARY KEY,
+    payload   TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+
+-- GitHub 仓库摘要缓存：仓库的 star / 描述变更才重新生成。
+CREATE TABLE IF NOT EXISTS github_cache (
+    ckey      TEXT PRIMARY KEY,
+    payload   TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+
 -- 课文卡（语文 / 英语）
 --
 --   subject   chinese / english
@@ -266,6 +282,7 @@ CREATE TABLE IF NOT EXISTS flashcards (
     question      TEXT NOT NULL,
     answer        TEXT NOT NULL,
     sourcePostId  TEXT NOT NULL DEFAULT '',   -- 来自哪篇帖子（可空）
+    variant_of    TEXT NOT NULL DEFAULT '',   -- 变式题：来源错题 id
     next_review_at INTEGER NOT NULL DEFAULT 0,
     interval      INTEGER NOT NULL DEFAULT 0,  -- 天
     ease_factor   REAL NOT NULL DEFAULT 2.5,
@@ -274,6 +291,20 @@ CREATE TABLE IF NOT EXISTS flashcards (
     createdAt     INTEGER NOT NULL DEFAULT 0,
     lastReviewedAt INTEGER NOT NULL DEFAULT 0
 );
+
+-- 变式题题库：从错题生成的同知识点变式题。
+-- 同一道错题（variant_of）只生成一次，结果按来源错题 id 缓存。
+CREATE TABLE IF NOT EXISTS quiz_bank (
+    id            TEXT PRIMARY KEY,
+    uid           TEXT NOT NULL,
+    source_id     TEXT NOT NULL,              -- 来源错题 id（flashcards.id）
+    question      TEXT NOT NULL,
+    options       TEXT NOT NULL DEFAULT '[]', -- JSON 数组
+    answer        INTEGER NOT NULL DEFAULT 0, -- 正确选项下标
+    explain       TEXT NOT NULL DEFAULT '',
+    createdAt     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_quiz_bank_uid ON quiz_bank(uid, source_id);
 CREATE INDEX IF NOT EXISTS idx_flash_due
     ON flashcards(uid, next_review_at);
 CREATE INDEX IF NOT EXISTS idx_flash_src
@@ -470,6 +501,20 @@ def _migrate(conn):
             n += 1
             conn.execute("UPDATE chat_messages SET seq=? WHERE id=?", (n, r["id"]))
         print("   [db] chat_messages 补列：seq（已回填 %d 条）" % len(rows), flush=True)
+
+    # ai_cache：统一缓存层的过期时间（0 = 永不过期）
+    acc = {r["name"] for r in conn.execute("PRAGMA table_info(ai_cache)").fetchall()}
+    if acc and "expiresAt" not in acc:
+        conn.execute(
+            "ALTER TABLE ai_cache ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0")
+        print("   [db] ai_cache 补列：expiresAt", flush=True)
+
+    # flashcards：变式题来源错题 id（老库没有就补）
+    fhave = {r["name"] for r in conn.execute("PRAGMA table_info(flashcards)").fetchall()}
+    if fhave and "variant_of" not in fhave:
+        conn.execute(
+            "ALTER TABLE flashcards ADD COLUMN variant_of TEXT NOT NULL DEFAULT ''")
+        print("   [db] flashcards 补列：variant_of", flush=True)
 
 
 # 搜索用的索引：title/body/tags 一起搜，用 LIKE 就够（几千条量级）
@@ -921,26 +966,71 @@ def get_reply(rid):
 def ai_cache_get(ckey):
     init()
     row = _connect().execute(
-        "SELECT payload, model, createdAt FROM ai_cache WHERE ckey=?", (ckey,)).fetchone()
+        "SELECT payload, model, createdAt, expiresAt FROM ai_cache WHERE ckey=?",
+        (ckey,)).fetchone()
     if not row:
+        _cache_bump("miss")
+        return None
+    # expiresAt = 0 表示永不过期
+    exp = int(row["expiresAt"] or 0)
+    if exp and exp <= int(time.time() * 1000):
+        with _write_lock:
+            _connect().execute("DELETE FROM ai_cache WHERE ckey=?", (ckey,))
+        _cache_bump("miss")
         return None
     try:
+        _cache_bump("hit")
         return {"data": json.loads(row["payload"]),
                 "model": row["model"], "at": row["createdAt"]}
     except Exception:
+        _cache_bump("miss")
         return None
 
 
-def ai_cache_put(ckey, tool, post_id, data, model=""):
+def ai_cache_put(ckey, tool, post_id, data, model="", ttl_seconds=0):
+    """写缓存。ttl_seconds=0 表示永不过期（帖子级缓存，靠内容指纹失效）。
+    非 0 时到点自动过期。"""
     init()
+    now = int(time.time() * 1000)
+    exp = now + int(ttl_seconds) * 1000 if ttl_seconds else 0
     with _write_lock:
         _connect().execute(
-            "INSERT INTO ai_cache (ckey, tool, postId, payload, model, createdAt) "
-            "VALUES (?,?,?,?,?,?) "
+            "INSERT INTO ai_cache (ckey, tool, postId, payload, model, createdAt, expiresAt) "
+            "VALUES (?,?,?,?,?,?,?) "
             "ON CONFLICT(ckey) DO UPDATE SET payload=excluded.payload, "
-            "model=excluded.model, createdAt=excluded.createdAt",
+            "model=excluded.model, createdAt=excluded.createdAt, "
+            "expiresAt=excluded.expiresAt",
             (ckey, tool, post_id or "", json.dumps(data, ensure_ascii=False),
-             model or "", int(time.time() * 1000)))
+             model or "", now, exp))
+
+
+def _cache_bump(kind):
+    """记一次缓存命中/未命中（写入 meta 表，后台统计用）。"""
+    try:
+        with _write_lock:
+            conn = _connect()
+            row = conn.execute(
+                "SELECT v FROM meta WHERE k=?", ("cache_" + kind,)).fetchone()
+            n = int(row["v"]) if row else 0
+            conn.execute(
+                "INSERT INTO meta (k, v) VALUES (?, ?) "
+                "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                ("cache_" + kind, str(n + 1)))
+    except Exception:
+        pass
+
+
+def ai_cache_hits():
+    """返回 (hits, misses)。"""
+    init()
+    try:
+        conn = _connect()
+        rows = {r["k"]: r["v"] for r in conn.execute(
+            "SELECT k, v FROM meta WHERE k IN ('cache_hit', 'cache_miss')").fetchall()}
+        return (int(rows.get("cache_hit") or 0),
+                int(rows.get("cache_miss") or 0))
+    except Exception:
+        return (0, 0)
 
 
 def ai_cache_drop_post(post_id):
@@ -950,7 +1040,15 @@ def ai_cache_drop_post(post_id):
         _connect().execute("DELETE FROM ai_cache WHERE postId=?", (post_id,))
 
 
-def ai_cache_stats():
+def ai_cache_drop_all():
+    """清空整个 ai_cache（后台维护用）。"""
+    init()
+    with _write_lock:
+        _connect().execute("DELETE FROM ai_cache")
+
+
+def ai_cache_table_stats():
+    """ai_cache 表的行数 / 最老时间（第一个 ai_cache_stats 已合并到主函数）。"""
     init()
     row = _connect().execute(
         "SELECT COUNT(*) AS n, MIN(createdAt) AS oldest FROM ai_cache").fetchone()
@@ -1050,7 +1148,15 @@ def ai_cache_stats():
         "FROM posts").fetchone()
     total = row["total"] or 0
     cached = row["cached"] or 0
-    return {"total": total, "cached": cached, "missing": total - cached}
+    hits, misses = ai_cache_hits()
+    n_all = hits + misses
+    rate = round(100.0 * hits / n_all, 1) if n_all else 0.0
+    row2 = _connect().execute(
+        "SELECT COUNT(*) AS n, MIN(createdAt) AS oldest FROM ai_cache").fetchone()
+    return {"total": total, "cached": cached, "missing": total - cached,
+            "entries": row2["n"] if row2 else 0,
+            "oldest": row2["oldest"] if row2 else 0,
+            "hits": hits, "misses": misses, "hit_rate": rate}
 
 
 # ---------------------------------------------------------------- AI 助手会话
@@ -2098,6 +2204,53 @@ def word_stats(uid):
     }
 
 
+def word_cache_get(key):
+    """取单词例句缓存。没有返回 None。"""
+    init()
+    try:
+        row = _connect().execute(
+            "SELECT payload, createdAt FROM word_cache WHERE ckey=?",
+            (key,)).fetchone()
+        if not row:
+            return None
+        return {"data": json.loads(row["payload"]), "at": row["createdAt"]}
+    except Exception:
+        return None
+
+
+def word_cache_put(key, data):
+    init()
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO word_cache (ckey, payload, createdAt) VALUES (?,?,?) "
+            "ON CONFLICT(ckey) DO UPDATE SET payload=excluded.payload, "
+            "createdAt=excluded.createdAt",
+            (key, json.dumps(data, ensure_ascii=False), int(time.time() * 1000)))
+
+
+def github_cache_get(key):
+    init()
+    try:
+        row = _connect().execute(
+            "SELECT payload, createdAt FROM github_cache WHERE ckey=?",
+            (key,)).fetchone()
+        if not row:
+            return None
+        return {"data": json.loads(row["payload"]), "at": row["createdAt"]}
+    except Exception:
+        return None
+
+
+def github_cache_put(key, data):
+    init()
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO github_cache (ckey, payload, createdAt) VALUES (?,?,?) "
+            "ON CONFLICT(ckey) DO UPDATE SET payload=excluded.payload, "
+            "createdAt=excluded.createdAt",
+            (key, json.dumps(data, ensure_ascii=False), int(time.time() * 1000)))
+
+
 def text_add(uid, title, body, subject="chinese", grade="", author="", hint=""):
     """加一篇要背的课文。同科目同名不重复。"""
     t = (title or "").strip()
@@ -2296,7 +2449,7 @@ def sm2(interval, ease, reps, quality):
     return ni, ef, rp + 1, True
 
 
-def flash_add(uid, question, answer, postId=""):
+def flash_add(uid, question, answer, postId="", variant_of=""):
     """录一张卡。返回 (ok, 卡 dict 或错误)。"""
     q = (question or "").strip()
     a = (answer or "").strip()
@@ -2327,12 +2480,76 @@ def flash_add(uid, question, answer, postId=""):
     now = int(time.time() * 1000)
     cid = "c_" + secrets.token_hex(8)
     conn.execute(
-        "INSERT INTO flashcards (id, uid, question, answer, sourcePostId, "
+        "INSERT INTO flashcards (id, uid, question, answer, sourcePostId, variant_of, "
         "next_review_at, interval, ease_factor, reps, lapses, createdAt) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (cid, uid, q, a, postId or "", now, 0, 2.5, 0, 0, now))
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (cid, uid, q, a, postId or "", variant_of or "", now, 0, 2.5, 0, 0, now))
     conn.commit()
     return True, {"id": cid, "question": q, "answer": a}
+
+
+# ---------------------------------------------------------------- 变式题
+def quiz_bank_add(uid, source_id, question, options, answer, explain=""):
+    """往题库里存一道变式题。返回 (ok, 题 或 错误)。"""
+    if not uid or not source_id:
+        return False, "缺少参数"
+    q = (question or "").strip()
+    if not q:
+        return False, "题干不能为空"
+    try:
+        ans = int(answer)
+    except (TypeError, ValueError):
+        ans = 0
+    opts = options if isinstance(options, list) else []
+    if len(opts) < 2:
+        return False, "选项至少 2 个"
+    qid = "v_" + secrets.token_hex(8)
+    now = int(time.time() * 1000)
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO quiz_bank (id, uid, source_id, question, options, "
+            "answer, explain, createdAt) VALUES (?,?,?,?,?,?,?,?)",
+            (qid, uid, source_id, q[:500],
+             json.dumps([str(o)[:200] for o in opts], ensure_ascii=False),
+             ans, (explain or "")[:600], now))
+    return True, {"id": qid, "question": q, "options": opts,
+                  "answer": ans, "explain": explain or ""}
+
+
+def quiz_bank_get(uid, source_id):
+    """查这道错题是否已生成过变式题。没有返回 None。"""
+    if not uid or not source_id:
+        return None
+    try:
+        conn = _connect()
+        row = conn.execute(
+            "SELECT * FROM quiz_bank WHERE uid=? AND source_id=?",
+            (uid, source_id)).fetchone()
+        if not row:
+            return None
+        return {"id": row["id"], "question": row["question"],
+                "options": json.loads(row["options"] or "[]"),
+                "answer": row["answer"], "explain": row["explain"] or ""}
+    except Exception:
+        return None
+
+
+def quiz_bank_list(uid, limit=50):
+    if not uid:
+        return []
+    try:
+        rows = _connect().execute(
+            "SELECT * FROM quiz_bank WHERE uid=? ORDER BY createdAt DESC LIMIT ?",
+            (uid, int(limit))).fetchall()
+        out = []
+        for r in rows:
+            out.append({"id": r["id"], "source_id": r["source_id"],
+                        "question": r["question"],
+                        "options": json.loads(r["options"] or "[]"),
+                        "answer": r["answer"], "explain": r["explain"] or ""})
+        return out
+    except Exception:
+        return []
 
 
 def flash_list(uid, due_only=False, limit=50):
@@ -2682,6 +2899,62 @@ def ledger(uid, limit=50):
         "SELECT * FROM points_ledger WHERE uid=? ORDER BY createdAt DESC LIMIT ?",
         (uid, max(1, min(int(limit), 200)))).fetchall()
     return [dict(r) for r in rows]
+
+
+# ================================================================ 每周学习报告
+def weekly_report(uid):
+    """本周（周一到今天）的个人学习统计。
+
+    时间：按本地日期算周一。返回 dict：发帖、回复、番茄钟、答题、积分、AI 使用。
+    """
+    init()
+    if not uid:
+        return {}
+    import datetime as _dt
+    today = _dt.date.today()
+    monday = today - _dt.timedelta(days=today.weekday())
+    start_iso = monday.isoformat()
+    start_ms = int(_dt.datetime(monday.year, monday.month, monday.day).timestamp() * 1000)
+    conn = _connect()
+
+    def _one(sql, args):
+        r = conn.execute(sql, args).fetchone()
+        return int((r or [0])[0] or 0) if r else 0
+
+    posts = _one("SELECT COUNT(*) FROM posts WHERE uid=? AND createdAt>=?",
+                 (uid, start_ms))
+    replies = _one("SELECT COUNT(*) FROM replies WHERE uid=? AND createdAt>=?",
+                   (uid, start_ms))
+    focus_min = _one(
+        "SELECT COALESCE(SUM(minutes),0) FROM focus_sessions WHERE uid=? AND startedAt>=?",
+        (uid, start_ms))
+    focus_n = _one(
+        "SELECT COUNT(*) FROM focus_sessions WHERE uid=? AND startedAt>=?",
+        (uid, start_ms))
+    daily_n = _one("SELECT COUNT(*) FROM daily_answers WHERE uid=? AND date>=?",
+                   (uid, start_iso))
+    daily_right = _one(
+        "SELECT COUNT(*) FROM daily_answers WHERE uid=? AND correct=1 AND date>=?",
+        (uid, start_iso))
+    points = _one(
+        "SELECT COALESCE(SUM(delta),0) FROM points_ledger WHERE uid=? AND createdAt>=?",
+        (uid, start_ms))
+    ai_calls = _one("SELECT COALESCE(SUM(calls),0) FROM ai_usage WHERE uid=? AND day>=?",
+                    (uid, start_iso))
+    ai_tokens = _one(
+        "SELECT COALESCE(SUM(prompt_tokens+completion_tokens),0) FROM ai_usage "
+        "WHERE uid=? AND day>=?", (uid, start_iso))
+    checkins = _one("SELECT COUNT(*) FROM checkins WHERE uid=? AND day>=?",
+                    (uid, start_iso))
+
+    return {
+        "week_start": start_iso,
+        "posts": posts, "replies": replies,
+        "focus_minutes": focus_min, "focus_sessions": focus_n,
+        "daily_answered": daily_n, "daily_correct": daily_right,
+        "points_delta": points, "ai_calls": ai_calls,
+        "ai_tokens": ai_tokens, "checkins": checkins,
+    }
 
 
 # ================================================================ 签到
