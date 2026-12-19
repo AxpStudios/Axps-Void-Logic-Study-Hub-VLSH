@@ -8732,7 +8732,9 @@ vague | adj. 模糊的"></textarea>
     if ($('selGrade')) {
       $('selGrade').onchange = async (e) => {
         await saveSetting('grade', e.target.value || '');
-        toast('学龄段已保存，每日一题会按它出题');
+        // 学龄段变了要重新拉题，否则页面还停在改之前那道（可能是未设学龄段时的题）
+        try { await loadDaily(); } catch (err) {}
+        toast('学龄段已保存，每日一题已按它换题');
       };
     }
 
