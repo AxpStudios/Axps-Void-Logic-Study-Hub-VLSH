@@ -590,14 +590,19 @@ def update_profile(uid, patch):
             if not isinstance(st, dict):
                 return False, "settings 必须是对象", None
             # 默认只允许布尔值，防止塞垃圾进来。
-            # 例外：grade 是学龄段（字符串），要保留原值。
+            # 例外：下面是「字符串型」的设置键，要保留原值（转成 bool 会变成
+            # True —— 曾经把 ai_provider / grade 存成 True 导致 500）。
+            STR_KEYS = ("grade", "ai_provider", "github")
             clean = {}
             for k, v in st.items():
                 if not isinstance(k, str) or len(k) > 32:
                     continue
-                if k == "grade":
+                if k in STR_KEYS:
                     if isinstance(v, str):
                         clean[k] = v.strip()[:20]
+                    elif v:
+                        # 非字符串真值（旧数据里的 True）不当字符串用，丢掉
+                        pass
                     continue
                 clean[k] = bool(v)
             u["settings"] = clean

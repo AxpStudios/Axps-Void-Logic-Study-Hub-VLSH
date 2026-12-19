@@ -623,6 +623,16 @@ def _daily_grade_cfg(grade):
     return _DAILY_GRADE_CFG.get(g) or _DAILY_DEFAULT_CFG
 
 
+def _settings_str(u, key):
+    """读 settings 里的字符串值；bool / None / 非字符串一律当空串。
+    历史上 update_profile 会把字符串设置转成 bool（True），直接 .strip() 会 500。"""
+    try:
+        v = (u.get("settings") or {}).get(key)
+    except Exception:
+        return ""
+    return v.strip() if isinstance(v, str) else ""
+
+
 def _daily_grade_of(u):
     """用户设置的学龄段（settings.grade），不合法就返回空串。"""
     if not u:
@@ -1291,7 +1301,7 @@ def h_GET_api_ai_status(app, ctx):
     # 用户的个人偏好，没登录就用全局默认
     mine = ""
     if u:
-        mine = ((u.get("settings") or {}).get("ai_provider") or "").strip()
+        mine = _settings_str(u, "ai_provider")
     default = cfg.get("default_provider") or "glm"
 
     # 给每个后端叠上「这个用户当前能不能用」的判断。
@@ -1333,7 +1343,7 @@ def h_GET_api_me_ai_provider(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    mine = ((u.get("settings") or {}).get("ai_provider") or "").strip()
+    mine = _settings_str(u, "ai_provider")
     default = ai.load_config().get("default_provider") or "glm"
     return app._ok(provider=mine or default,
                     inherited=not bool(mine),
@@ -3994,7 +4004,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """
         if not u:
             return ""
-        want = ((u.get("settings") or {}).get("ai_provider") or "").strip()
+        want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
         provider, _note = billing.pick_provider(u.get("id"), want)
         return provider
@@ -4013,7 +4023,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return ""
         if web_search:
             return "deepseek"
-        want = ((u.get("settings") or {}).get("ai_provider") or "").strip()
+        want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
         if want.strip().lower() == "deepseek":
             ok, _why = billing.can_chat_deepseek(u.get("id"))
