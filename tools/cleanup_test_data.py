@@ -149,6 +149,17 @@ def main():
         conn.execute("DELETE FROM chat_sessions WHERE uid IN (%s)" % qmarks, uids)
         conn.execute("DELETE FROM replies WHERE uid IN (%s)" % qmarks, uids)
         conn.execute("DELETE FROM posts WHERE uid IN (%s)" % qmarks, uids)
+        # 其余按 uid 归属的数据（赞助记录不清理会在后台「已赞助的用户」里
+        # 留下一堆已删账号的 uid）
+        for tbl in ("sponsors", "sponsor_claims", "flashcards", "quiz_bank",
+                    "word_cards", "text_cards", "ai_usage", "ai_chat_turns",
+                    "ai_web_searches", "daily_answers", "checkins",
+                    "points_ledger", "focus_sessions", "tasks", "badges",
+                    "bookmarks", "notifications", "review_logs"):
+            try:
+                conn.execute("DELETE FROM %s WHERE uid IN (%s)" % (tbl, qmarks), uids)
+            except Exception:
+                pass
 
     # 移除账号（走 accounts 的原子写入）
     for uid, name in test_uids:

@@ -7976,7 +7976,7 @@ vague | adj. 模糊的"></textarea>
         return '<div class="mem-row">' +
           '<span class="mem-tag ' + (alive ? 'on' : 'off') + '">' +
           (alive ? '已赞助' : '已撤销') + '</span>' +
-          '<span class="mem-who">' + esc(it.uid) + '</span>' +
+          '<span class="mem-who">' + esc(it.name || it.uid) + '</span>' +
           '<span class="mem-exp">¥' + amt.toFixed(2) + ' · ' +
           fmtDate(it.updated_at) + '</span>' +
           '<button class="btn btn-sm" data-revoke="' + esc(it.uid) + '">撤销</button>' +

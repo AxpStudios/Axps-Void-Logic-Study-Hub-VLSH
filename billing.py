@@ -188,7 +188,17 @@ def list_sponsors():
         rows = conn.execute(
             "SELECT uid, total_yuan, note, created_at, updated_at "
             "FROM sponsors ORDER BY total_yuan DESC").fetchall()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        # 补上用户名，后台直接显示名字，不用看裸 uid
+        try:
+            import accounts as _acct
+            users = _acct.load_users()
+            for it in out:
+                u = users.get(it.get("uid")) or {}
+                it["name"] = u.get("name") or ""
+        except Exception:
+            pass
+        return out
     except Exception:
         return []
 
