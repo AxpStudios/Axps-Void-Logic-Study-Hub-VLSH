@@ -122,6 +122,7 @@ That is not the same as "download and run", though. Outside the repo you still n
 | AI Pro+ chat | Multi-turn, streaming (tokens appear as they arrive), history persisted |
 | Article summary | Cached per post, invalidated by content fingerprint |
 | Study tools | Quiz, flashcards, keywords, related posts, translate — one click from any post |
+| AI Pro+ toolbar | A card grid of 10 tools: chat, study planner, translate, dictionary, mistake analysis, concept comparison, polish, forum Q&A, pair programming, daily challenge. Translation and dictionary always use GLM |
 | Study planner | 1–100 days, generated in 7-day chunks, optional web search |
 | Mistake analysis | Classifies *why* an answer was wrong, names the knowledge gap, suggests practice |
 | Concept comparison | Multi-dimension table with summary and mnemonic |

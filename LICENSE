@@ -3,12 +3,12 @@ Version 3, 19 November 2007
 
 Copyright (C) 2026 AnxueP (AxP Studio)
 
-AnStudy is free software: you can redistribute it and/or modify
+VLSH is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as published
 by the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
-AnStudy is distributed in the hope that it will be useful,
+VLSH is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU Affero General Public License for more details.
@@ -39,7 +39,7 @@ What AGPL-3.0 means for you, in short
 This is not legal advice — read the full license for the definitive terms.
 
   You MAY:
-    - Use AnStudy for any purpose, including commercially
+    - Use VLSH for any purpose, including commercially
     - Modify it however you like
     - Distribute your modified version
 
@@ -53,4 +53,4 @@ This is not legal advice — read the full license for the definitive terms.
     - Re-license it under terms that remove these freedoms
 
 The "network" clause is the whole point of AGPL: if you run a modified
-AnStudy as a public service, you have to publish your changes.
+VLSH as a public service, you have to publish your changes.

@@ -5441,7 +5441,7 @@
   .ai-pro-grid { grid-template-columns: 1fr; }
 }
 .ai-pro-card {
-  display: flex; align-items: flex-start; gap: 12px;
+  display: flex; align-items: center; gap: 12px;
   padding: 14px 16px;
   border: 1px solid rgba(120,140,180,.35);
   border-radius: 14px;

@@ -3207,7 +3207,7 @@ def h_POST_api_ai_translate(app, ctx):
     if limited:
         return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
     try:
-        ok, res = ai_tools.translate(text, provider=app._ai_provider(u),
+        ok, res = ai_tools.translate(text, provider="glm",
                                      direction=(body.get("dir") or "auto"))
     except Exception:
         traceback.print_exc()
@@ -3236,7 +3236,7 @@ def h_POST_api_ai_dict(app, ctx):
     if limited:
         return app._err("AI 调用太频繁，请 %d 秒后再试" % wait, 429)
     try:
-        ok, res = ai_tools.dict_lookup(word, provider=app._ai_provider(u))
+        ok, res = ai_tools.dict_lookup(word, provider="glm")
     except Exception:
         traceback.print_exc()
         return app._err("AI 调用出错", 502)
