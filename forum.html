@@ -6208,12 +6208,30 @@ vague | adj. 模糊的"></textarea>
   }
 
   // 关于页：拉 README 原文，用 renderMarkdown 渲染
+    // 关于弹窗滚动：滚轮落在卡片头/尾时，把事件转给 README 正文区。
+  // 卡片本身是 overflow:hidden（液态玻璃 .glass 的规则），不转的话
+  // 滚轮落在头部/底部就完全没有反应。
+  let _aboutWheelWired = false;
+  function _wireAboutWheel() {
+    if (_aboutWheelWired) return;
+    const card = document.querySelector('.about-card');
+    const body = $('aboutBody');
+    if (!card || !body) return;
+    _aboutWheelWired = true;
+    card.addEventListener('wheel', (e) => {
+      if (e.target === body || body.contains(e.target)) return; // 已在正文区，让它自己滚
+      body.scrollTop += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+  }
+
   async function openAbout() {
     const m = $('aboutModal');
     if (!m) return;
     m.hidden = false;
     const body = $('aboutBody');
     body.innerHTML = '<div class="empty">加载中…</div>';
+    _wireAboutWheel();
     try {
       const r = await api('/api/about?lang=zh');
       if (!r.ok) { body.textContent = r.error || '加载失败'; return; }

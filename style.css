@@ -2813,6 +2813,12 @@
   body.is-liquid .glass {
     overflow: hidden;
   }
+  /* 例外：弹窗卡片要能自己滚（「关于」的 README 很长）。
+     上面的 overflow:hidden 优先级比 .modal-card 的 overflow:auto 高，
+     会把弹窗的滚动整个吃掉 —— 滚轮落在卡片头/尾上时就直接无效。 */
+  body.is-liquid .glass.modal-card {
+    overflow: auto;
+  }
   body.is-liquid .glass > .sheen::after,
   body.is-liquid .glass::after {
     background:
@@ -5401,6 +5407,7 @@
   }
   .about-body {
     padding: 10px 20px 18px; overflow-y: auto; flex: 1 1 auto;
+    min-height: 0;
     font-size: 13.5px; line-height: 1.7;
   }
   .about-body h1, .about-body h2, .about-body h3 { margin: 1em 0 .5em; }
