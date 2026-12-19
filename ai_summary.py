@@ -125,7 +125,7 @@ def list_providers():
         {
             "id": "deepseek",
             "name": "DeepSeek 云端",
-            "desc": "DeepSeek-V4.1-Flash，更强，需月租",
+            "desc": "DeepSeek-V4.1-Flash，更强，需赞助",
             "available": bool(ds_key),
             "reason": "" if ds_key else "nokey",
             "default": (cfg.get("default_provider") or "glm") == "deepseek",

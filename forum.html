@@ -1453,7 +1453,7 @@ vague | adj. 模糊的"></textarea>
       <div class="set-row" style="align-items:flex-start">
         <div>
           <div class="set-t">用哪个 AI</div>
-          <div class="set-d">免费版用 GLM，开通会员可用 DeepSeek</div>
+          <div class="set-d">免费版用 GLM，赞助后可用 DeepSeek</div>
         </div>
       </div>
       <div class="ai-pick" id="aiPick">
@@ -1562,7 +1562,7 @@ vague | adj. 模糊的"></textarea>
       <div class="glass" style="padding:16px;margin-top:14px">
         <h4 style="margin:0 0 4px">收款方式</h4>
         <div class="set-d" style="margin-bottom:12px">
-          填了之后，用户在「设置 → 会员 → 开通」里能看到怎么付钱。
+          填了之后，用户在「设置 → 赞助」里能看到怎么付钱。
           收款码图片放 <code id="qrPathHint">D:\ltcs\pay-qr.png</code>，刷新即生效。
         </div>
         <div class="mem-form">
@@ -8069,7 +8069,7 @@ vague | adj. 模糊的"></textarea>
   }
 
   async function clearDsKey() {
-    if (!confirm('清除 DeepSeek Key？清除后会员会退回免费的 GLM。')) return;
+    if (!confirm('清除 DeepSeek Key？清除后赞助用户会退回免费的 GLM。')) return;
     const r = await adminApi('/api/admin/ai', {
       method: 'POST', body: { clear_ds_key: true } });
     if (!r.ok) { $('dsMsg').textContent = r.error || '清除失败'; return; }
