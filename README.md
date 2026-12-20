@@ -540,8 +540,8 @@ public service, you have to publish your changes.
 
 ### Liquid Glass
 
-VLSH's "liquid glass" effect is **adapted from an HTML file XG provided** —
-not from the Void-Craft-Launcher (VCL) project. Thanks to XG for sharing it.
+VLSH's "liquid glass" effect is **adapted from an HTML file XG provided**.
+Thanks to XG for sharing it.
 
 Taken from the original:
 

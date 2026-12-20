@@ -535,8 +535,7 @@ python tools/cleanup_test_data.py --apply   # 清理测试账号（默认 dry-ru
 
 ### 液态玻璃 / Liquid Glass
 
-本项目的「液态玻璃」效果**基于 XG 提供的 HTML 文件改写**，
-不是来自 Void-Craft-Launcher（VCL）项目。感谢 XG 的分享。
+本项目的「液态玻璃」效果**基于 XG 提供的 HTML 文件改写**。感谢 XG 的分享。
 
 具体沿用了原实现的这几部分：
 
