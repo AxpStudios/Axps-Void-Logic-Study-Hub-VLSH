@@ -2122,9 +2122,14 @@ vague | adj. 模糊的"></textarea>
   function detectForm(input, w, h) {
     const small = Math.min(w, h), large = Math.max(w, h);
     if (input === 'touch') {
-      if (small < 380) return 'phone-small';      // iPhone SE / 小屏安卓
+      if (small < 380) return 'phone-small';      // iPhone SE / 小屏安卓（含横屏短边）
       if (small < 500) return 'phone';
-      if (small < 620) return 'fold-outer';       // 折叠屏外屏
+      // 折叠屏展开后的内屏多数接近 1:1 或 4:3：短边 500–620、长边与短边接近。
+      if (small < 620) {
+        if (large <= 930 && large / Math.max(small, 1) < 1.45) return 'fold-inner';
+        if (large > 900) return 'fold-outer';
+        return 'tablet';
+      }
       if (large > 1300 && small > 700) return 'desktop-touch';  // 大平板 / 带触屏的一体机
       return 'tablet';
     }
@@ -2145,8 +2150,10 @@ vague | adj. 模糊的"></textarea>
   function pickLayout(input, w, h) {
     w = w || innerWidth;
     h = h || innerHeight;
+    // 短边 < 700 且是触屏手机（含 844×390 横屏手机）：继续用手机排版。
+    // iPad 竖屏 768×1024 短边 768→平板；横屏 1024×768→平板。
     const small = Math.min(w, h);
-    if (input === 'touch') return small < 600 ? 'phone' : 'tablet';
+    if (input === 'touch') return small < 700 ? 'phone' : 'tablet';
     if (w < 700) return 'phone';
     if (w < 1024) return 'tablet';
     return 'wide';
@@ -9568,6 +9575,10 @@ on('graphFilter', () => {
     }, { passive: true });
 
     addEventListener('resize', applyLayout);
+    if (window.visualViewport) {
+      // 手机键盘弹起/地址栏收缩时补一次布局刷新。
+      try { visualViewport.addEventListener('resize', applyLayout); } catch (e) {}
+    }
     addEventListener('orientationchange', () => setTimeout(applyLayout, 220));
     try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
     document.addEventListener('keydown', e => {

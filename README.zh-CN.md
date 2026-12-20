@@ -361,7 +361,7 @@ VLSH/
 ├── web_search.py       联网检索
 ├── attachments.py      上传校验与存储
 ├── launch.py / .start.*  多平台启动入口
-├── tests/              46 个自测套件
+├── tests/              47 个自测套件
 ├── tools/              开发工具（推送、打包、清理、迁移）
 ├── assets/             图标
 ├── vendor/             第三方库（KaTeX、highlight.js、Mermaid）
@@ -370,8 +370,8 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 19 个文件 / 17,878 行，前端 `forum.html` 11,739 行，
-测试 46 个套件 / 10,299 行（`tests/`）。
+**代码规模：** 后端 19 个文件 / 17,878 行，前端 `forum.html` 11,750 行，
+测试 46 个套件 / 10,352 行（`tests/`）。
 
 ### 模块职责速查
 
@@ -393,7 +393,7 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,739 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,750 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
 
 ---
 
@@ -540,7 +540,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `admins.json` | 否 | 管理员名单 |
 | `assets/` | 是 | 图标（favicon、PWA 图标等） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
-| `tests/` | 是 | 46 个自测套件（共 10,299 行） |
+| `tests/` | 是 | 47 个自测套件（共 10,352 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
 
 ### 代码风格
@@ -553,7 +553,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-46 个测试套件：
+47 个测试套件：
 
 ```bash
 python tests/selftest.py              # 核心冒烟

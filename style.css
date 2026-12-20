@@ -5002,11 +5002,14 @@
   body[data-layout="phone"] .row2 { grid-template-columns: 1fr; }
 
   /* ---------------- 多系统适配 ---------------- */
-  /* 横屏手机：把侧栏藏掉，只留主内容，避免两栏挤成一团 */
+  /* 横屏手机：把侧栏藏掉，只留主内容，避免两栏挤成一团。
+     注意：手机横屏是 width>height 的常规情况，但不该影响平板横屏/桌面；
+     旧写法把下面整段设备规则都包在 orientation:landscape 里，导致竖屏平板/桌面拿不到断点。 */
   @media (orientation: landscape) {
     body[data-layout="phone"] .grid-main aside { display: none; }
     body[data-layout="phone"] .grid-main { margin-top: 10px; }
     body[data-layout="phone"] #app { padding-bottom: 24px; }
+  }
 
   /* ================= 多设备细化 ================= */
 
@@ -5154,7 +5157,6 @@
   body[data-orient="landscape"][data-layout="phone"] .lightbox img,
   body[data-orient="landscape"][data-layout="phone"] .lightbox video {
     max-height: 84vh;
-  }
   }
 
   /* iOS Safari：100vh 不等于可视高度，用 dvh 兜住 */
@@ -5642,3 +5644,145 @@ body.ui-dark .dict-out { background: rgba(30,44,70,.55); }
   display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px;
   font-size: 11.5px; background: rgba(60, 140, 220, .14); color: var(--ink-soft);
 }
+
+
+/* ====================================================================
+   多设备细化（手机 / 平板 / 折叠屏）
+   这些规则放在文件末尾，覆盖前面的固定尺寸；断点用逻辑上更稳的
+   max-width/min-width + aspect-ratio + pointer/hover 能力。
+   ==================================================================== */
+
+/* ---- 1. 折叠屏内屏（近似 1:1 或 4:3 的展开屏）：阅读宽度更宽松 ---- */
+body[data-form="fold-inner"] #app { max-width: 1040px; padding-left: clamp(14px, 2.8vw, 28px); padding-right: clamp(14px, 2.8vw, 28px); }
+body[data-form="fold-inner"] .grid-main { grid-template-columns: minmax(0, 1fr) minmax(220px, 260px); gap: 16px; }
+body[data-form="fold-inner"] .post-card { padding: 15px 17px; }
+@media (min-width: 620px) and (max-width: 900px) and (orientation: landscape) {
+  body[data-layout="tablet"] .grid-main { grid-template-columns: minmax(0, 1fr) 230px; gap: 14px; }
+  body[data-layout="tablet"] .grid-main aside { order: 0; display: block; }
+}
+@media (min-width: 620px) and (max-width: 899px) and (orientation: portrait) {
+  body[data-layout="tablet"] .grid-main { grid-template-columns: minmax(0, 1fr); }
+  body[data-layout="tablet"] .grid-main aside { order: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+}
+
+/* ---- 2. 平板竖屏/折叠屏展开：工具按钮和卡片内边距更舒展 ---- */
+body[data-layout="tablet"] .ai-pro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body[data-layout="tablet"] .post-card { grid-template-columns: 40px minmax(0, 1fr) auto; }
+body[data-layout="tablet"] .ai365-card,
+body[data-layout="tablet"] .composer,
+body[data-layout="tablet"] .post-detail { max-width: 100%; }
+
+/* ---- 3. 手机：长内容、表格、代码块、比较表都不会把整页撑出横滚 ---- */
+body[data-layout="phone"] #app { overflow-x: clip; }
+body[data-layout="phone"] .post-detail,
+body[data-layout="phone"] .composer,
+body[data-layout="phone"] .ai365-card,
+body[data-layout="phone"] .settings-card,
+body[data-layout="phone"] .claim-box,
+body[data-layout="phone"] .chat-wrap,
+body[data-layout="phone"] .post-card { min-width: 0; }
+body[data-layout="phone"] .md-body,
+body[data-layout="phone"] .post-card h3,
+body[data-layout="phone"] .post-card .excerpt,
+body[data-layout="phone"] .msg .bubble,
+body[data-layout="phone"] .rm-task,
+body[data-layout="phone"] .paper-stem,
+body[data-layout="phone"] .paper-opt,
+body[data-layout="phone"] .concept-chip { overflow-wrap: anywhere; }
+body[data-layout="phone"] .md-body .md-table,
+body[data-layout="phone"] .md-body .mmd-body,
+body[data-layout="phone"] .md-body .md-code,
+body[data-layout="phone"] .md-body pre { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+body[data-layout="phone"] .md-body img,
+body[data-layout="phone"] .md-body video,
+body[data-layout="phone"] .post-images img,
+body[data-layout="phone"] .img-thumb video { max-width: 100%; height: auto; }
+body[data-layout="phone"] .cmp-table-wrap,
+body[data-layout="phone"] .cmp-table { max-width: 100%; }
+body[data-layout="phone"] .cmp-table { display: block; overflow-x: auto; white-space: nowrap; }
+body[data-layout="phone"] .cmp-table td { white-space: normal; min-width: 100px; }
+body[data-layout="phone"] .cmp-table td:first-child { min-width: 76px; width: auto; }
+body[data-layout="phone"] .ai365-card { padding: 16px 13px; }
+body[data-layout="phone"] .ai365-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+body[data-layout="phone"] .ai365-tabs::-webkit-scrollbar { display: none; }
+body[data-layout="phone"] .ai365-tabs button { flex: 0 0 auto; white-space: nowrap; }
+body[data-layout="phone"] .ai-pro-grid { gap: 10px; }
+body[data-layout="phone"] .ai-pro-card { min-height: 58px; padding: 12px 14px; }
+body[data-layout="phone"] .paper-opt { padding: 10px 12px; font-size: 14px; line-height: 1.55; }
+body[data-layout="phone"] .modal-mask { padding: 10px; align-items: end; }
+body[data-layout="phone"] .modal-card { max-height: calc(100dvh - 20px); padding: 18px 15px; }
+body[data-layout="phone"] .auth-wrap { margin-top: 2vh; padding: 20px 15px; }
+body[data-layout="phone"] .keybox { margin-top: 5vh; padding: 22px 16px; }
+body[data-layout="phone"] .about-card { max-height: 88dvh; }
+body[data-layout="phone"] .ins-row,
+body[data-layout="phone"] #view-insights .ins-kpis,
+body[data-layout="phone"] #view-insights .ins-wall { max-width: 100%; }
+body[data-layout="phone"] #view-insights::before,
+body[data-layout="phone"] #view-insights::after { left: 0; right: 0; }
+body[data-layout="phone"] .pomo-panel .pomo { flex-direction: column; align-items: stretch; gap: 10px; }
+body[data-layout="phone"] .pomo-panel .pomo-info { text-align: center; }
+body[data-layout="phone"] .pomo-panel .pomo-acts { flex-direction: column; }
+body[data-layout="phone"] .pomo-panel .pomo-acts .btn { width: 100%; }
+
+/* ---- 4. 横屏手机/折叠屏横屏：高度很矮，隐藏侧栏、压缩顶栏与留白 ---- */
+@media (orientation: landscape) and (max-height: 620px) {
+  body[data-layout="phone"] #app { padding-top: 8px; padding-bottom: 18px; }
+  body[data-layout="phone"] header.topbar { padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 6px; }
+  body[data-layout="phone"] .grid-main { margin-top: 10px; }
+  body[data-layout="phone"] .grid-main aside { display: none; }
+  body[data-layout="phone"] .auth-wrap { margin-top: 0; padding-top: 14px; padding-bottom: 14px; }
+  body[data-layout="phone"] .ai365-card,
+  body[data-layout="phone"] .composer,
+  body[data-layout="phone"] .post-detail { padding-top: 12px; padding-bottom: 12px; }
+  body[data-layout="phone"] .chat-log { max-height: none; }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  body[data-layout="phone"] .logo { min-width: 0; }
+  body[data-layout="phone"] .post-card { grid-template-columns: 30px minmax(0, 1fr); }
+  body[data-layout="tablet"] header.topbar { padding-top: 7px; padding-bottom: 7px; }
+}
+
+/* ---- 5. 触屏设备：统一 44px 点击热区、取消 hover 位移、表单字体防缩放 ---- */
+@media (hover: none), (pointer: coarse) {
+  button,
+  .btn,
+  .chip,
+  .paper-opt,
+  .ai-pro-card,
+  .oauth-btn,
+  a.btn { min-height: 44px; }
+  .btn-sm, .btn-tiny, .seg button, .chip, .ai365-tabs button { min-height: 40px; }
+  .fab { min-width: 54px; min-height: 54px; }
+  .post-card:hover, .ai-pro-card:hover, .chip:hover, .btn:hover:not(:disabled) { transform: none; }
+  body.is-touch .post-card:hover { transform: none; background: var(--glass-body); }
+  input, textarea, select { scroll-margin-bottom: 120px; }
+  input[type=text], input[type=email], input[type=password], input[type=search],
+  input[type=tel], input[type=url], input[type=number], textarea, select { font-size: 16px; }
+}
+/* iOS/Android 软键盘弹起时，聚焦输入框保持可见，不被底部安全区遮挡 */
+body.is-mobile :is(input, textarea, select):focus { scroll-margin-bottom: 140px; }
+
+/* ---- 6. 安全区：折叠屏 / 刘海屏竖屏时顶栏和内容不被裁切 ---- */
+@supports (padding: env(safe-area-inset-top)) {
+  header.topbar { padding-top: max(12px, env(safe-area-inset-top)); }
+  #app { padding-left: max(clamp(14px, 3vw, 34px), env(safe-area-inset-left)); padding-right: max(clamp(14px, 3vw, 34px), env(safe-area-inset-right)); padding-bottom: max(64px, env(safe-area-inset-bottom)); }
+  body[data-layout="phone"] #app { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+}
+
+/* ---- 7. 平板横屏宽屏（≥1100）：两栏但不要撑太满，阅读行宽上限 ---- */
+@media (min-width: 900px) and (max-width: 1200px) and (orientation: landscape) {
+  body[data-layout="tablet"] #app { max-width: 1080px; }
+  body[data-layout="tablet"] .grid-main { grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; }
+  body[data-layout="tablet"] .grid-main aside { order: 0; display: block; }
+}
+
+/* ---- 8. 极窄屏（≤360，折叠外屏/小屏） ---- */
+@media (max-width: 360px) {
+  body[data-layout="phone"] .ai365-tabs button { font-size: 12px; padding: .42em .5em; }
+  body[data-layout="phone"] .title, body[data-layout="phone"] h1 { font-size: 1.35rem; }
+  body[data-layout="phone"] .code-row { gap: 6px; }
+  body[data-layout="phone"] .code-row .btn-tiny { padding: 0 8px; font-size: 11.5px; }
+}
+
+/* ---- 9. 横向溢出兜底：极长的 URL/代码/单词不把页面撑出横滚 ---- */
+.post-detail, .composer, .ai365-card, .about-body, .msg .bubble { overflow-wrap: anywhere; }

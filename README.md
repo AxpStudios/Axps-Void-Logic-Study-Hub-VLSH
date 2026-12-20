@@ -370,8 +370,8 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 19 backend files / 17,878 lines, `forum.html` 11,739 lines,
-46 test suites / 10,299 lines (`tests/`).
+**Code size:** 19 backend files / 17,878 lines, `forum.html` 11,750 lines,
+47 test suites / 10,352 lines (`tests/`).
 
 ### Module reference
 
@@ -393,7 +393,7 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
 | `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,739 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,750 / — / — | Frontend SPA + styles + liquid-glass WebGL |
 
 ---
 
@@ -542,7 +542,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons, …) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 46 self-test suites (10,299 lines total) |
+| `tests/` | Yes | 47 self-test suites (10,352 lines total) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style
@@ -555,7 +555,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 
 ## Testing
 
-46 test suites:
+47 test suites:
 
 ```bash
 python tests/selftest.py              # core smoke
