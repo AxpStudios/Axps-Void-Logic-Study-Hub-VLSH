@@ -5786,3 +5786,66 @@ body.is-mobile :is(input, textarea, select):focus { scroll-margin-bottom: 140px;
 
 /* ---- 9. 横向溢出兜底：极长的 URL/代码/单词不把页面撑出横滚 ---- */
 .post-detail, .composer, .ai365-card, .about-body, .msg .bubble { overflow-wrap: anywhere; }
+
+
+/* ---------------- AI 对话文件附件 ---------------- */
+.chat-attach-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 8px; min-height: 34px;
+  border-radius: 12px; transition: background .15s, box-shadow .15s;
+}
+.chat-attach-bar.dragging {
+  background: rgba(124,92,255,.10); box-shadow: inset 0 0 0 1.5px rgba(124,92,255,.55);
+}
+.chat-attach-list { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.chat-attach-btn {
+  display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
+  min-height: 34px; padding: 5px 11px; border-radius: 999px;
+  border: 1px dashed rgba(124,92,255,.55); background: rgba(124,92,255,.07);
+  color: var(--accent, #6b4cff); font-size: 12.5px; font-weight: 650;
+  cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s;
+}
+.chat-attach-btn:hover, .chat-attach-btn:focus-visible { background: rgba(124,92,255,.15); border-color: var(--accent, #6b4cff); }
+.chat-attach-ico { font-size: 16px; line-height: 1; font-weight: 800; }
+.chat-attach-tip { font-size: 11.5px; color: var(--ink-faint); min-width: 0; }
+.chat-attach-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: min(100%, 280px);
+  min-height: 32px; padding: 4px 9px; border-radius: 10px;
+  background: rgba(124,92,255,.10); border: 1px solid rgba(124,92,255,.25);
+  color: var(--ink); font-size: 12.5px;
+}
+.chat-attach-chip.uploading { opacity: .72; }
+.chat-attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 170px; }
+.chat-attach-size { color: var(--ink-faint); font-size: 11px; flex: 0 0 auto; }
+.chat-attach-del {
+  all: unset; display: grid; place-items: center; flex: 0 0 auto;
+  width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+  color: var(--ink-soft); font-size: 17px; line-height: 1;
+}
+.chat-attach-del:hover, .chat-attach-del:focus-visible { background: rgba(192,57,90,.14); color: var(--danger); }
+.chat-msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.chat-msg-file {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  min-height: 30px; padding: 4px 9px; border-radius: 9px;
+  background: rgba(124,92,255,.10); border: 1px solid rgba(124,92,255,.22);
+  font-size: 12.5px; line-height: 1.4; min-width: 0;
+}
+.chat-msg-file a { color: inherit; text-decoration: none; border-bottom: 1px dotted rgba(124,92,255,.65); overflow-wrap: anywhere; }
+.chat-msg-file a:hover { border-bottom-style: solid; }
+.chat-msg-file > span:not(.chat-msg-file-size):not(.chat-msg-file-ico) { overflow-wrap: anywhere; }
+.chat-msg-file-ico { color: var(--accent, #6b4cff); flex: 0 0 auto; }
+.chat-msg-file-size { color: var(--ink-faint); font-size: 11px; white-space: nowrap; flex: 0 0 auto; }
+body.ui-dark .chat-attach-chip,
+body.ui-dark .chat-msg-file { background: rgba(124,92,255,.18); border-color: rgba(165,140,255,.35); }
+
+@media (max-width: 640px) {
+  body[data-layout="phone"] .chat-attach-bar { gap: 6px; }
+  body[data-layout="phone"] .chat-attach-btn { min-height: 40px; }
+  body[data-layout="phone"] .chat-attach-tip { flex-basis: 100%; }
+  body[data-layout="phone"] .chat-attach-chip { max-width: 100%; }
+  body[data-layout="phone"] .chat-attach-name { max-width: 160px; }
+}
+@media (hover: none), (pointer: coarse) {
+  .chat-attach-btn { min-height: 44px; }
+  .chat-attach-del { width: 40px; height: 40px; }
+}

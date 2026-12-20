@@ -122,7 +122,8 @@ def main():
     # ---- 孤儿清理：所属 uid 已不在用户表里的新功能数据（防止测试残留）
     # 仅当 uid 完全不在 users.json（真实用户 uid 一定存在，不会误删）
     orphan_uid_tables = ("quiz_papers", "ai_feedback", "study_roadmaps",
-                         "user_ai_profile", "user_profile_quota", "user_daily_picks")
+                         "user_ai_profile", "user_profile_quota", "user_daily_picks",
+                         "chat_upload_registry")
     with db._write_lock:
         for tbl in orphan_uid_tables:
             try:
@@ -171,6 +172,28 @@ def main():
         print("\n[dry-run] 没有改动任何数据。加 --apply 才会真的删。")
         return 0
 
+    # 在删库行之前先记下测试账号的对话文件存储名；删库后清掉对应 uploads 文件。
+    chat_file_names = set()
+    try:
+        for r in conn.execute(
+                "SELECT data FROM chat_upload_registry WHERE uid IN (%s)" % qmarks, uids).fetchall():
+            try:
+                nm = json.loads(r[0] or "{}").get("name", "")
+                if nm:
+                    chat_file_names.add(nm)
+            except Exception:
+                pass
+        for r in conn.execute(
+                "SELECT attachments FROM chat_messages WHERE sessionId IN "
+                "(SELECT id FROM chat_sessions WHERE uid IN (%s))" % qmarks, uids).fetchall():
+            try:
+                for a in json.loads(r[0] or "[]"):
+                    if isinstance(a, dict) and a.get("name"):
+                        chat_file_names.add(a["name"])
+            except Exception:
+                pass
+    except Exception:
+        pass
     with db._write_lock:
         conn.execute(
             "DELETE FROM chat_messages WHERE sessionId IN "
@@ -178,6 +201,10 @@ def main():
         conn.execute("DELETE FROM chat_sessions WHERE uid IN (%s)" % qmarks, uids)
         conn.execute("DELETE FROM replies WHERE uid IN (%s)" % qmarks, uids)
         conn.execute("DELETE FROM posts WHERE uid IN (%s)" % qmarks, uids)
+        try:
+            conn.execute("DELETE FROM chat_upload_registry WHERE uid IN (%s)" % qmarks, uids)
+        except Exception:
+            pass
         # 其余按 uid 归属的数据（赞助记录不清理会在后台「已赞助的用户」里
         # 留下一堆已删账号的 uid）
         for tbl in ("sponsors", "sponsor_claims", "flashcards", "quiz_bank",
@@ -202,9 +229,13 @@ def main():
     used = db.all_media_names()
     freed = 0
     for path in glob.glob(os.path.join(HERE, "uploads", "*")):
-        if os.path.basename(path) not in used:
-            os.remove(path)
-            freed += 1
+        base = os.path.basename(path)
+        if base not in used or base in chat_file_names:
+            try:
+                os.remove(path)
+                freed += 1
+            except OSError:
+                pass
 
     print("\n已清理。剩余账号:", [u.get("name") for u in users.values()])
     print("剩余帖子:", db.stats()["posts"], "| 清理上传文件:", freed)

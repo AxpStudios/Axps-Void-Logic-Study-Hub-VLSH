@@ -227,7 +227,7 @@ browser → fetch('/api/xxx') → serve.py Handler
 - Per-feature rate buckets (`TOOL_RATE_MAX`: quiz 6 / cards 6 / plan 20 / tutor 8 …); sponsors are unlimited.
 - **Variant questions**: `POST /api/flashcard/variant` reads the mistake → GLM returns JSON (question / 4 options / answer index / explanation) → stored in `quiz_bank` (unique per `source_id`), generated once.
 - **Daily / quiz generation**: `_daily_generate_checked()` runs `_daily_selfcheck()` (homogeneous options, explanation matches answer, numeric check, no placeholder options…); after 3 failures it falls back to the built-in bank. Stored by `(date, grade)` in `daily_challenges`.
-- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time).
+- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time). Supports **chat file uploads** (up to 3 files per message, 8 MB each): text/code, PDF, DOCX, XLSX, PPTX and common images; uploaded via `/api/upload/file` with `X-Purpose: chat`; text/documents are extracted by `doc_extract.py` as untrusted study material; legacy `.doc/.xls/.ppt` return a save-as hint; images are shown as attachment cards (text-only models ask the user to describe their contents).
 
 ### AI learner profile / today's picks
 
@@ -314,7 +314,7 @@ browser → fetch('/api/xxx') → serve.py Handler
 
 > Full endpoint reference: [API.md](API.md).
 
-**Zero pip dependencies** — nothing to `pip install`. All front-end assets ship in `vendor/`
+**Zero pip dependencies for the core** — only the standard library is needed (all front-end assets ship in `vendor/`). Optional `requirements-docs.txt` (pypdf, python-docx, openpyxl, python-pptx, Pillow) enables extracting PDF/DOCX/XLSX/PPTX content in AI chats; text/code files work without extras.
 (KaTeX / highlight.js / Mermaid), the Markdown renderer is hand-written, and the HTTP server is the stdlib `http.server`.
 
 But "download and run" still needs a few things outside the repo:
@@ -361,7 +361,7 @@ VLSH/
 ├── web_search.py       web search
 ├── attachments.py      upload validation and storage
 ├── launch.py / .start.*  multi-platform entry points
-├── tests/              45 self-test suites
+├── tests/              49 self-test suites
 ├── tools/              dev tools (push, package, cleanup, migrate)
 ├── assets/             icons
 ├── vendor/             third-party (KaTeX, highlight.js, Mermaid)
@@ -370,8 +370,8 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 19 backend files / 17,878 lines, `forum.html` 11,750 lines,
-47 test suites / 10,352 lines (`tests/`).
+**Code size:** 21 backend files / 18,338 lines, `forum.html` 11,908 lines,
+49 test suites / 10,486 lines (`tests/`).
 
 ### Module reference
 
@@ -393,13 +393,13 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
 | `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,750 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,908 / — / — | Frontend SPA + styles + liquid-glass WebGL |
 
 ---
 
 ## Data Model
 
-SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **41 tables** (excluding FTS internal shadow tables), grouped by purpose:
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **43 tables** (excluding FTS internal shadow tables), grouped by purpose:
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
@@ -542,7 +542,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons, …) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 47 self-test suites (10,352 lines total) |
+| `tests/` | Yes | 49 self-test suites (10,486 lines total) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style
@@ -555,7 +555,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 
 ## Testing
 
-47 test suites:
+49 test suites:
 
 ```bash
 python tests/selftest.py              # core smoke

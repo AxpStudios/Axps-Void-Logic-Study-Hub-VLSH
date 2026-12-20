@@ -108,8 +108,16 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     role      TEXT NOT NULL,
     content   TEXT NOT NULL,
     createdAt INTEGER NOT NULL,
-    seq       INTEGER NOT NULL DEFAULT 0
+    seq       INTEGER NOT NULL DEFAULT 0,
+    attachments TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS chat_upload_registry (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid       TEXT NOT NULL,
+    data      TEXT NOT NULL DEFAULT '{}',
+    createdAt INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_chat_upload_uid ON chat_upload_registry(uid, createdAt DESC);
 
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_uid ON chat_sessions(uid, updatedAt DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_sid ON chat_messages(sessionId, seq);
@@ -576,6 +584,10 @@ def _migrate(conn):
         print("   [db] chat_messages 补列：seq（已回填 %d 条）" % len(rows), flush=True)
 
     # ai_cache：统一缓存层的过期时间（0 = 永不过期）
+    chat_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
+    if chat_cols and "attachments" not in chat_cols:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+        print("   [db] chat_messages 补列：attachments", flush=True)
     acc = {r["name"] for r in conn.execute("PRAGMA table_info(ai_cache)").fetchall()}
     if acc and "expiresAt" not in acc:
         conn.execute(
@@ -1347,6 +1359,12 @@ def touch_session(sid, title=None):
                 (now, sid, sid))
 
 
+def delete_chat_upload_registry(uid):
+    init()
+    with _write_lock:
+        _connect().execute("DELETE FROM chat_upload_registry WHERE uid=?", (uid,))
+
+
 def delete_session(sid, uid=None):
     init()
     with _write_lock:
@@ -1361,18 +1379,27 @@ def delete_session(sid, uid=None):
     return True
 
 
-def insert_chat_message(mid, sid, role, content):
+def insert_chat_message(mid, sid, role, content, attachments=None):
     """seq 在会话内自增。时间戳同毫秒会重复，顺序必须靠 seq。"""
     init()
+    atts = []
+    for a in (attachments or []):
+        if isinstance(a, dict) and a.get("name"):
+            atts.append({"name": str(a.get("name", ""))[:80],
+                         "orig": str(a.get("orig") or "附件")[:120],
+                         "ext": str(a.get("ext") or "")[:12],
+                         "size": int(a.get("size") or 0),
+                         "sizeText": str(a.get("sizeText") or "")[:24]})
     with _write_lock:
         conn = _connect()
         row = conn.execute(
             "SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM chat_messages WHERE sessionId=?",
             (sid,)).fetchone()
         conn.execute(
-            "INSERT INTO chat_messages (id, sessionId, role, content, createdAt, seq) "
-            "VALUES (?,?,?,?,?,?)",
-            (mid, sid, role, content, int(time.time() * 1000), row["n"] if row else 1))
+            "INSERT INTO chat_messages (id, sessionId, role, content, createdAt, seq, attachments) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (mid, sid, role, content, int(time.time() * 1000), row["n"] if row else 1,
+             json.dumps(atts[:3], ensure_ascii=False)))
 
 
 def list_chat_messages(sid, limit=None):
@@ -1387,7 +1414,16 @@ def list_chat_messages(sid, limit=None):
         rows = _connect().execute(
             "SELECT * FROM chat_messages WHERE sessionId=? ORDER BY seq ASC",
             (sid,)).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            a = json.loads(d.get("attachments") or "[]")
+            d["attachments"] = a if isinstance(a, list) else []
+        except Exception:
+            d["attachments"] = []
+        out.append(d)
+    return out
 
 
 # ---------------------------------------------------------------- 统计
@@ -1437,6 +1473,14 @@ def all_media_names():
         for k in ("images", "videos"):
             for m in _loads(row[k], []):
                 used.add(m.get("name"))
+    # AI 对话里上传的文件也存在 uploads/，并且被 message.content/attachments 引用，不能当孤儿删除。
+    try:
+        for row in conn.execute("SELECT attachments FROM chat_messages").fetchall():
+            for m in _loads(row["attachments"], []):
+                if isinstance(m, dict) and m.get("name"):
+                    used.add(m.get("name"))
+    except Exception:
+        pass
     used.discard(None)
     return used
 

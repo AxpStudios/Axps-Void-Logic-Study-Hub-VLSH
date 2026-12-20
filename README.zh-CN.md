@@ -227,7 +227,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 - 每个功能按桶限流（`TOOL_RATE_MAX`：quiz 6 / cards 6 / plan 20 / tutor 8 …），赞助用户不限频率。
 - **变式题**：`POST /api/flashcard/variant` 读错题 → GLM 出 JSON（题干/4 选项/答案下标/解析）→ 存 `quiz_bank`（`source_id` 唯一约束），同一错题只生成一次。
 - **AI 出题 / 每日一题**：`_daily_generate_checked()` 生成后过 `_daily_selfcheck()`（选项同质、解析与答案一致、数值核对、选项非占位符……）；连续 3 次不过就退回内置题库。题目按 `(date, grade)` 存 `daily_challenges`。
-- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。
+- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。支持**对话文件上传**（一条消息最多 3 个、每个 ≤ 8 MB）：文本/代码、PDF、DOCX、XLSX、PPTX 和常见图片；上传走 `/api/upload/file`（`X-Purpose: chat`），文本/文档由 `doc_extract.py` 提取后作为不可信资料交给模型；旧版 `.doc/.xls/.ppt` 会提示另存为新格式；图片显示卡片预览（当前模型不支持视觉识别时需用户补文字）。
 
 ### AI 学习画像 / 今日推荐
 
@@ -314,7 +314,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 
 > 完整接口文档见 [API.md](API.md)。
 
-**零 pip 依赖**：不需要 `pip install` 任何东西。前端资源全部内置在 `vendor/`
+**核心零 pip 依赖**：基础运行只需标准库（前端资源全部内置在 `vendor/`）；若要在 AI 对话里解析 PDF/DOCX/XLSX/PPTX，请安装 `requirements-docs.txt`（用 `pip install -r requirements-docs.txt`，含 pypdf、python-docx、openpyxl、python-pptx、Pillow）。未安装时该类型上传会返回清晰的缺少依赖提示，文本/代码附件不受影响。
 （KaTeX / highlight.js / Mermaid），Markdown 渲染器手写，HTTP 服务用标准库。
 
 但「下载下来就能跑」还需要仓库之外的东西：
@@ -361,7 +361,7 @@ VLSH/
 ├── web_search.py       联网检索
 ├── attachments.py      上传校验与存储
 ├── launch.py / .start.*  多平台启动入口
-├── tests/              47 个自测套件
+├── tests/              49 个自测套件
 ├── tools/              开发工具（推送、打包、清理、迁移）
 ├── assets/             图标
 ├── vendor/             第三方库（KaTeX、highlight.js、Mermaid）
@@ -370,8 +370,8 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 19 个文件 / 17,878 行，前端 `forum.html` 11,750 行，
-测试 46 个套件 / 10,352 行（`tests/`）。
+**代码规模：** 后端 21 个文件 / 18,338 行，前端 `forum.html` 11,908 行，
+测试 49 个套件 / 10,486 行（`tests/`）。
 
 ### 模块职责速查
 
@@ -393,13 +393,13 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,750 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,908 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
 
 ---
 
 ## 数据模型
 
-SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**41 张表**（不含 FTS 的内部 shadow 表），按用途分：
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**43 张表**（不含 FTS 的内部 shadow 表），按用途分：
 
 | 组 | 表 | 用途 |
 |----|----|------|
@@ -540,7 +540,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `admins.json` | 否 | 管理员名单 |
 | `assets/` | 是 | 图标（favicon、PWA 图标等） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
-| `tests/` | 是 | 47 个自测套件（共 10,352 行） |
+| `tests/` | 是 | 49 个自测套件（共 10,486 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
 
 ### 代码风格
@@ -553,7 +553,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-47 个测试套件：
+49 个测试套件：
 
 ```bash
 python tests/selftest.py              # 核心冒烟

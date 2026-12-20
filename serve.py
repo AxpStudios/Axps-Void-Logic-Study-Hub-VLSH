@@ -84,6 +84,7 @@ import ai_guard as guard          # noqa: E402
 import ai_tutor as tutor          # noqa: E402
 import ai_tools                   # noqa: E402
 import attachments as att         # noqa: E402
+import chat_attachments as chat_att # noqa: E402
 import ai365                      # noqa: E402
 import billing                    # noqa: E402
 import github_data      # noqa: E402
@@ -224,6 +225,47 @@ def save_image(raw):
         f.write(raw)
     os.replace(tmp, os.path.join(UPLOAD_DIR, name))
     return name, None
+
+
+def _chat_attachments(body, u, upload_dir=None):
+    """校验当前用户上传的对话附件并返回 (atts, error)。"""
+    raw = body.get("attachments") or body.get("files") or []
+    try:
+        atts = chat_att.validate_meta(raw, upload_dir or UPLOAD_DIR)
+    except ValueError as ex:
+        return None, str(ex)
+    # 每个附件必须在本次用户的上传记录里（防止引用其他用户或旧对话的文件名）。
+    rows = db_mod._connect().execute(
+        "SELECT data FROM chat_upload_registry WHERE uid=? ORDER BY createdAt DESC LIMIT 80",
+        (u["id"],)).fetchall()
+    allowed = set()
+    for row in rows:
+        try:
+            d = json.loads(row[0] or "{}")
+            allowed.add(d.get("name", ""))
+        except Exception:
+            pass
+    for a in atts:
+        if a["name"] not in allowed:
+            return None, "附件尚未上传或已失效，请重新上传"
+    return atts, ""
+
+
+def _chat_attachment_register(u, meta, orig):
+    """记录用户刚上传的对话附件，供随后发消息时校验归属。"""
+    db_mod.init()
+    with db_mod._write_lock:
+        conn = db_mod._connect()
+        # 清理同用户旧记录（只保留最近 200 条）避免表无限增长
+        conn.execute(
+            "INSERT INTO chat_upload_registry (uid, data, createdAt) VALUES (?,?,?)",
+            (u["id"], json.dumps({"name": meta["name"], "orig": orig,
+                                  "ext": meta["ext"], "size": meta["size"]}),
+             int(time.time() * 1000)))
+        conn.execute(
+            "DELETE FROM chat_upload_registry WHERE uid=? AND id NOT IN "
+            "(SELECT id FROM chat_upload_registry WHERE uid=? ORDER BY id DESC LIMIT 200)",
+            (u["id"], u["id"]))
 
 
 def _attach_text(files, budget=att.AI_TEXT_TOTAL):
@@ -3466,6 +3508,8 @@ def h_POST_api_upload_file(app, ctx):
         raw_name = urllib.parse.unquote(raw_name)
     except Exception:
         pass
+    if app.headers.get("X-Purpose") == "chat" and length > 8 * 1024 * 1024:
+        return app._err("对话附件超过 8 MB", 413)
     meta, err = att.save_stream(app.rfile, length, raw_name, UPLOAD_DIR)
     if err:
         return app._err(err, 413 if "超过" in err else 400)
@@ -3473,6 +3517,17 @@ def h_POST_api_upload_file(app, ctx):
     meta["sizeText"] = att.human_size(meta["size"])
     # 前端要根据这个显示「AI 可读」标记
     meta["readable"] = att.is_text(meta.get("ext") or "")
+    # 仅当客户端声明 for_chat，并限制大小且是纯文本类型，才登记到对话附件表。
+    if app.headers.get("X-Purpose") == "chat":
+        if meta.get("size", 0) > 8 * 1024 * 1024:
+            try: os.remove(os.path.join(UPLOAD_DIR, meta["name"]))
+            except Exception: pass
+            return app._err("对话附件超过 8 MB", 413)
+        if (meta.get("ext") or "") not in chat_att.CHAT_ATT_EXT:
+            try: os.remove(os.path.join(UPLOAD_DIR, meta["name"]))
+            except Exception: pass
+            return app._err("对话附件暂不支持这种格式（支持文本/代码、PDF、DOCX、XLSX、PPTX、常见图片）", 400)
+        _chat_attachment_register(u, meta, meta.get("orig") or "附件")
     return app._ok(file=meta)
 
 @route("POST", "/api/upload")
@@ -3507,8 +3562,16 @@ def h_POST_api_chat_send(app, ctx):
         return app._err(why2 or "AI 不可用", 503)
 
     text = (body.get("message") or "").strip()
-    if not text:
-        return app._err("说点什么吧")
+    atts, att_err = _chat_attachments(body, u)
+    if att_err:
+        return app._err(att_err)
+    if not text and not atts:
+        return app._err("说点什么吧，或上传一个文件")
+    if len(text) > 4000:
+        return app._err("太长了，最多 4000 字")
+    context, notes = chat_att.build_context(atts, UPLOAD_DIR)
+    if atts and not context:
+        return app._err("；".join(notes) if notes else "附件没有可读文本")
 
     limited, wait = tutor.rate_limited(u["id"])
     if limited:
@@ -3534,10 +3597,14 @@ def h_POST_api_chat_send(app, ctx):
     if ws_err:
         return app._err(ws_err, 429)
 
-    ok, out, meta = tutor.reply(history, text,
+    msgs = chat_att.build_messages(history, text, UPLOAD_DIR, atts,
+                                   socratic=bool(body.get("socratic")))
+    ok, out, meta = ai.ask_msgs(msgs, api_key=None, max_tokens=tutor.MAX_TOKENS,
+                                temperature=tutor.TEMPERATURE, retries=1,
                                 provider=app._chat_provider(u, web_search=ws_on),
-                                web_search=ws_on,
-                                socratic=bool(body.get("socratic")))
+                                web_search=ws_on)
+    if ok:
+        out = tutor.clean_reply(out)
     if not ok:
         # 失败了不落库，避免留下一问一空的残片
         return app._err(out or "AI 回复失败", 502)
@@ -3550,17 +3617,20 @@ def h_POST_api_chat_send(app, ctx):
         billing.add_search(u.get("id"))
 
     mid = "m_" + secrets.token_hex(8)
-    db_mod.insert_chat_message(mid, sid, "user", text)
+    stored_user = text or "请阅读附带的文件。"
+    db_mod.insert_chat_message(mid, sid, "user", stored_user, atts)
     aid = "m_" + secrets.token_hex(8)
     db_mod.insert_chat_message(aid, sid, "assistant", out)
 
     # 会话标题只在第一次提问时定，之后一直不变
     title = ""
     if not (sess or {}).get("title"):
-        title = text[:24] + ("…" if len(text) > 24 else "")
+        base = text or (atts[0].get("orig") if atts else "文件对话")
+        title = base[:24] + ("…" if len(base) > 24 else "")
     db_mod.touch_session(sid, title or None)
 
     return app._ok(sessionId=sid, reply=out,
+                    attachments=atts, attachmentNotes=notes,
                     model=(meta or {}).get("model", ""),
                     usage=(meta or {}).get("usage") or {})
 
@@ -3579,10 +3649,16 @@ def h_POST_api_chat_stream(app, ctx):
         return app._err(why2 or "AI 不可用", 503)
 
     text = (body.get("message") or "").strip()
-    if not text:
-        return app._err("说点什么吧")
+    atts, att_err = _chat_attachments(body, u)
+    if att_err:
+        return app._err(att_err)
+    if not text and not atts:
+        return app._err("说点什么吧，或上传一个文件")
     if len(text) > 4000:
         return app._err("太长了，最多 4000 字")
+    context, notes = chat_att.build_context(atts, UPLOAD_DIR)
+    if atts and not context:
+        return app._err("；".join(notes) if notes else "附件没有可读文本")
 
     limited, wait = tutor.rate_limited(u["id"])
     if limited:
@@ -3643,11 +3719,14 @@ def h_POST_api_chat_stream(app, ctx):
     # 提示前端：会话已经建好了（不管成功失败，前端都需要这个 id 续聊）
     if not sse({"sessionId": sid}):
         return None
+    if notes:
+        sse({"notice": "；".join(notes)})
 
     try:
+        msgs = chat_att.build_messages(history, text, UPLOAD_DIR, atts,
+                                       socratic=bool(body.get("socratic")))
         for kind, piece in ai.ask_msgs_stream(
-                tutor.build_messages(history, text,
-                                     socratic=bool(body.get("socratic"))),
+                msgs,
                 max_tokens=tutor.MAX_TOKENS,
                 temperature=tutor.TEMPERATURE,
                 provider=app._chat_provider(u, web_search=ws_on),
@@ -3674,12 +3753,14 @@ def h_POST_api_chat_stream(app, ctx):
     # 只有成功且有内容才落库（失败不留下残片）
     if reply and not failed:
         mid = "m_" + secrets.token_hex(8)
-        db_mod.insert_chat_message(mid, sid, "user", text)
+        stored_user = text or "请阅读附带的文件。"
+        db_mod.insert_chat_message(mid, sid, "user", stored_user, atts)
         aid = "m_" + secrets.token_hex(8)
         db_mod.insert_chat_message(aid, sid, "assistant", reply)
         title = ""
         if not (sess or {}).get("title"):
-            title = text[:24] + ("…" if len(text) > 24 else "")
+            base = text or (atts[0].get("orig") if atts else "文件对话")
+            title = base[:24] + ("…" if len(base) > 24 else "")
         db_mod.touch_session(sid, title or None)
         # 真的问到 DeepSeek 了才记一轮（降级到 glm 的不算）
         if provider_used == "deepseek":
@@ -3689,7 +3770,8 @@ def h_POST_api_chat_stream(app, ctx):
             billing.add_search(u.get("id"))
 
     sse({"done": True, "sessionId": sid, "reply": reply,
-         "model": provider_used, "error": failed, "notice": notice})
+         "model": provider_used, "error": failed, "notice": notice,
+         "attachments": atts})
     print("   [chat] %s 流式完成 %d 字（%s）"
           % (u.get("name"), len(reply), provider_used or "?"), flush=True)
     return None

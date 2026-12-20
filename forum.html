@@ -794,6 +794,16 @@
       </div>
 
       <div class="glass chat-input-box">
+        <div id="chatAttachBar" class="chat-attach-bar">
+          <div id="chatAttachList" class="chat-attach-list"></div>
+          <label class="chat-attach-btn" for="chatFileInput" title="上传文件给 AI 阅读（文本/代码、PDF、Office、图片；最多 3 个，每个 8 MB）">
+            <input type="file" id="chatFileInput" multiple hidden
+                   accept=".txt,.md,.markdown,.csv,.tsv,.json,.py,.js,.ts,.jsx,.tsx,.html,.css,.c,.cpp,.h,.hpp,.java,.go,.rs,.rb,.php,.sql,.yaml,.yml,.xml,.log,.srt,.vtt,.tex,.ini,.toml,.sh,.bat,.ps1,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.webp,.gif,.bmp">
+            <span class="chat-attach-ico" aria-hidden="true">＋</span>
+            <span>添加文件</span>
+          </label>
+          <span class="chat-attach-tip">支持文本 / 代码 / PDF / DOCX / XLSX / PPTX / 图片，最多 3 个，每个 ≤ 8 MB</span>
+        </div>
         <div class="chat-input-row">
           <textarea id="chatInput" placeholder="问点学习相关的：讲概念、解题、看代码、怎么学…（Enter 发送，Shift+Enter 换行）"></textarea>
           <button class="btn btn-primary" id="btnChatSend" style="height:52px;min-width:76px">发送</button>
@@ -8636,7 +8646,7 @@ vague | adj. 模糊的"></textarea>
   }
 
   // ---------------------------------------------------------------- AI tutor
-  const chat = { sessionId: '', sending: false, loaded: false };
+  const chat = { sessionId: '', sending: false, loaded: false, attachments: [], uploading: false };
 
   const TUTOR_SUGGESTS = [
     '用直觉解释一下什么是特征值',
@@ -8657,6 +8667,21 @@ vague | adj. 模糊的"></textarea>
     });
   }
 
+  function chatBubbleAttachments(atts) {
+    if (!atts || !atts.length) return '';
+    return '<div class="chat-msg-files">' + atts.map(function (f) {
+      const nm = (f && (f.orig || f.name)) || '文件';
+      const href = f && f.name && /^[a-f0-9]{24}\.bin$/.test(f.name) ? '/api/file/' + encodeURIComponent(f.name) : '';
+      const ext = String((f && f.ext) || '').toLowerCase();
+      const isImg = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].indexOf(ext) >= 0;
+      return (isImg && href ? '<span class="chat-msg-file chat-msg-image"><a href="' + esc(href) + '" target="_blank" rel="noopener">图片附件：' + esc(nm) + '</a><span class="chat-msg-file-size">' + esc((f && f.sizeText) || '') + '</span></span>' :
+        '<span class="chat-msg-file"><span class="chat-msg-file-ico" aria-hidden="true">▤</span>' +
+        (href ? '<a href="' + esc(href) + '" download="' + esc(nm) + '">' + esc(nm) + '</a>' :
+          '<span>' + esc(nm) + '</span>') +
+        '<span class="chat-msg-file-size">' + esc((f && f.sizeText) || chatAttachSizeText(f && f.size)) + '</span></span>');
+    }).join('') + '</div>';
+  }
+
   function chatBubble(role, content, isTyping) {
     const who = role === 'user' ? (state.me ? state.me.name : '我') : 'AI Pro+';
     const ava = role === 'user' ? (state.me ? state.me.name.slice(0, 1).toUpperCase() : '我') : 'AI';
@@ -8665,10 +8690,95 @@ vague | adj. 模糊的"></textarea>
     const body = isTyping
       ? '<div class="md-body"><span class="typing"><i></i><i></i><i></i></span></div>'
       : '<div class="md-body">' + esc(content || '') + '</div>';
+    const attHtml = role === 'user' ? chatBubbleAttachments(arguments[3]) : '';
     return '<div class="msg ' + (role === 'user' ? 'user' : 'ai') + '">' +
       '<div class="ava">' + esc(ava) + '</div>' +
-      '<div class="bubble"><div class="tagline">' + esc(who) + '</div>' + body + '</div>' +
+      '<div class="bubble"><div class="tagline">' + esc(who) + '</div>' + attHtml + body + '</div>' +
       '</div>';
+  }
+
+  // ---- 对话文件附件：上传后把文件名/大小随消息发给后端，AI 读取纯文本内容 ----
+  const CHAT_ATT_MAX = 3;
+  const CHAT_ATT_FILE_MAX = 8 * 1024 * 1024;
+
+  function chatAttachSizeText(n) {
+    n = Number(n || 0);
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+  }
+
+  function renderChatAttachments() {
+    const list = $('chatAttachList');
+    if (!list) return;
+    const arr = chat.attachments || [];
+    list.innerHTML = arr.map(function (f, i) {
+      return '<span class="chat-attach-chip' + (f.uploading ? ' uploading' : '') + '">' +
+        '<span class="chat-attach-name" title="' + esc(f.orig || '') + '">' +
+        esc(f.orig || '文件') + '</span>' +
+        '<span class="chat-attach-size">' + (f.uploading ? '上传中…' : esc(f.sizeText || chatAttachSizeText(f.size))) + '</span>' +
+        (f.uploading ? '' : '<button type="button" class="chat-attach-del" data-i="' + i +
+          '" aria-label="移除附件" title="移除">×</button>') +
+        '</span>';
+    }).join('');
+    list.querySelectorAll('.chat-attach-del').forEach(function (b) {
+      b.onclick = function () { chat.attachments.splice(Number(b.dataset.i), 1); renderChatAttachments(); };
+    });
+    const tip = document.querySelector('.chat-attach-tip');
+    if (tip) tip.style.display = arr.length ? 'none' : '';
+  }
+
+  async function uploadChatFiles(files) {
+    if (!files || !files.length || chat.uploading) return;
+    if (!state.me) { toast('请先登录', true); show('auth'); return; }
+    const list = Array.from(files);
+    if ((chat.attachments || []).length + list.length > CHAT_ATT_MAX) {
+      toast('最多添加 ' + CHAT_ATT_MAX + ' 个文件', true);
+      return;
+    }
+    let added = false;
+    chat.uploading = true;
+    for (const file of list) {
+      if (file.size > CHAT_ATT_FILE_MAX) { toast(file.name + ' 超过 8 MB', true); continue; }
+      const ph = { orig: file.name, size: file.size, uploading: true };
+      chat.attachments.push(ph); renderChatAttachments();
+      try {
+        const r = await fetch('/api/upload/file', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Filename': encodeURIComponent(file.name),
+            'X-Purpose': 'chat',
+            'Authorization': 'Bearer ' + (localStorage.getItem('xxwz_token') || (state.token || '')),
+          },
+          body: file,
+        });
+        const d = await r.json().catch(() => ({}));
+        const idx = chat.attachments.indexOf(ph);
+        if (!r.ok || !d.ok) {
+          if (idx >= 0) chat.attachments.splice(idx, 1);
+          toast(d.error || '上传失败', true);
+        } else if (idx >= 0) {
+          const f = d.file || {};
+          chat.attachments[idx] = { orig: f.orig || file.name, size: f.size, sizeText: f.sizeText,
+            name: f.name, ext: f.ext };
+          added = true;
+        }
+      } catch (e) {
+        const idx = chat.attachments.indexOf(ph);
+        if (idx >= 0) chat.attachments.splice(idx, 1);
+        toast('上传失败：' + (e.message || '网络错误'), true);
+      }
+      renderChatAttachments();
+    }
+    chat.uploading = false;
+    if (added) $('chatInput') && $('chatInput').focus();
+  }
+
+  function clearChatAttachments() {
+    chat.attachments = [];
+    const inp = $('chatFileInput'); if (inp) inp.value = '';
+    renderChatAttachments();
   }
 
   function renderChat() {
@@ -8678,7 +8788,7 @@ vague | adj. 模糊的"></textarea>
     if (!msgs.length) {
       log.innerHTML = '<div class="chat-empty">' + esc(TUTOR_WELCOME) + '</div>';
     } else {
-      log.innerHTML = msgs.map(m => chatBubble(m.role, m.content, false)).join('');
+      log.innerHTML = msgs.map(m => chatBubble(m.role, m.content, false, m.attachments)).join('');
     }
     renderSuggests();
     scrollChatBottom();
@@ -8722,7 +8832,8 @@ vague | adj. 模糊的"></textarea>
     const r = await api('/api/chat/messages?id=' + encodeURIComponent(sid));
     if (!r.ok) { toast(r.error || '会话打不开', true); return; }
     chat.sessionId = sid;
-    state.chatMessages = (r.messages || []).map(m => ({ role: m.role, content: m.content }));
+    clearChatAttachments();
+    state.chatMessages = (r.messages || []).map(m => ({ role: m.role, content: m.content, attachments: m.attachments || [] }));
     renderChat();
     const sel = $('tutorSessionSel');
     if (sel && sel.value !== sid) sel.value = sid;
@@ -8780,8 +8891,10 @@ vague | adj. 模糊的"></textarea>
   }
 
   async function newChat() {
+    if (chat.sending || chat.uploading) return;
     chat.sessionId = '';
     state.chatMessages = [];
+    clearChatAttachments();
     renderChat();
     const sel = $('tutorSessionSel');
     if (sel) sel.value = '';
@@ -8795,15 +8908,18 @@ vague | adj. 模糊的"></textarea>
     toast('已删除');
     chat.sessionId = '';
     state.chatMessages = [];
+    clearChatAttachments();
     renderChat();
     await loadSessions();
   }
 
   async function sendChat() {
     if (chat.sending) return;
+    if (chat.uploading) { toast('文件还在上传，请稍等'); return; }
     const input = $('chatInput');
     const text = (input.value || '').trim();
-    if (!text) return;
+    const sentAtts = (chat.attachments || []).filter(f => f && f.name && !f.uploading);
+    if (!text && !sentAtts.length) return;
     if (text.length > 4000) { toast('太长了，最多 4000 字', true); return; }
 
     chat.sending = true;
@@ -8812,7 +8928,8 @@ vague | adj. 模糊的"></textarea>
     input.style.height = '';
 
     // 乐观渲染：先把用户消息放上去
-    state.chatMessages = (state.chatMessages || []).concat([{ role: 'user', content: text }]);
+    const displayContent = text || '请阅读附带的文件。';
+    state.chatMessages = (state.chatMessages || []).concat([{ role: 'user', content: displayContent, attachments: sentAtts }]);
     renderChat();
 
     // 再放一个「正在输入」的 AI 气泡，等下往里面逐字追加
@@ -8825,6 +8942,7 @@ vague | adj. 模糊的"></textarea>
     const tagline = log.querySelector('.msg.ai:last-child .tagline');
 
     let acc = '';          // 已收到的文本
+    let streamFailed = false;
     let sid = chat.sessionId;
     let painted = 0;       // 已渲染到 DOM 的长度
     let rafId = null;
@@ -8858,6 +8976,7 @@ vague | adj. 模糊的"></textarea>
           token ? { 'Authorization': 'Bearer ' + token } : {}),
         body: JSON.stringify(Object.assign(
           sid ? { message: text, sessionId: sid } : { message: text },
+          sentAtts.length ? { attachments: sentAtts } : {},
           wsOn ? { web_search: true } : {},
           socOn ? { socratic: true } : {})),
       });
@@ -8871,7 +8990,14 @@ vague | adj. 模糊的"></textarea>
         state.chatMessages.pop();
         log.insertAdjacentHTML('beforeend', chatBubble('assistant',
           '<span style="color:#c0392b">' + esc(err) + '</span>'));
+        // 后端拒绝时不落库用户消息（不会多出一半对话），失败气泡只显示在界面上。
+        // 若用户重新输入同一问题，可再发送；保留文件选择以免重新上传。
+        state.chatMessages = state.chatMessages.slice(0, -1);
         input.value = text;
+        if (!chat.attachments || !chat.attachments.length) {
+          chat.attachments = sentAtts.slice();
+          renderChatAttachments();
+        }
         scrollChatBottom();
         return;
       }
@@ -8927,6 +9053,9 @@ vague | adj. 模糊的"></textarea>
           if (obj.notice) {
             toast(obj.notice);
           }
+          if (obj.error) {
+            streamFailed = true;
+          }
           if (obj.error && !acc) {
             acc = obj.error;
             painted = 0;
@@ -8937,6 +9066,7 @@ vague | adj. 模糊的"></textarea>
           }
           if (obj.done) {
             if (obj.error && !acc) acc = obj.error;
+            if (obj.error) streamFailed = true;
             painted = 0;
             paint();
             finished = true;
@@ -8947,6 +9077,7 @@ vague | adj. 模糊的"></textarea>
         }
       }
     } catch (e) {
+      streamFailed = true;
       if (bubble) {
         bubble.innerHTML = '<span style="color:#c0392b">' +
           esc('连接中断：' + (e.message || e)) + '</span>';
@@ -8961,6 +9092,17 @@ vague | adj. 模糊的"></textarea>
         state.chatMessages = (state.chatMessages || []).concat(
           [{ role: 'assistant', content: acc }]);
         loadSessions();
+      }
+      if (!streamFailed && acc) {
+        clearChatAttachments();
+      } else if (acc) {
+        // 流式失败不落库：把用户输入和附件恢复到输入框，方便直接重发
+        const inp2 = $('chatInput');
+        if (inp2 && !inp2.value.trim()) inp2.value = text;
+        if (!chat.attachments || !chat.attachments.length) {
+          chat.attachments = sentAtts.slice();
+          renderChatAttachments();
+        }
       }
       // 用完一次联网搜索后刷新剩余次数
       state.sub = null;
@@ -9542,6 +9684,22 @@ on('graphFilter', () => {
     if ($('btnTutorBack')) $('btnTutorBack').onclick = () => show('list');
     if ($('btnTutorNew')) $('btnTutorNew').onclick = newChat;
     if ($('btnTutorDel')) $('btnTutorDel').onclick = deleteChat;
+    if ($('chatFileInput')) {
+      $('chatFileInput').onchange = (e) => {
+        uploadChatFiles(e.target.files);
+        e.target.value = '';
+      };
+    }
+    if ($('chatAttachBar')) {
+      const box = $('chatAttachBar');
+      box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('dragging'); });
+      box.addEventListener('dragleave', () => box.classList.remove('dragging'));
+      box.addEventListener('drop', (e) => {
+        e.preventDefault(); box.classList.remove('dragging');
+        uploadChatFiles(e.dataTransfer && e.dataTransfer.files);
+      });
+    }
+
     const ci = $('chatInput');
     if (ci) {
       ci.addEventListener('keydown', e => {
