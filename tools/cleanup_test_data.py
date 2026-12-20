@@ -119,6 +119,34 @@ def main():
         else:
             print("  [dry-run] 加 --apply 才会删")
 
+    # ---- 孤儿清理：所属 uid 已不在用户表里的新功能数据（防止测试残留）
+    # 仅当 uid 完全不在 users.json（真实用户 uid 一定存在，不会误删）
+    orphan_uid_tables = ("quiz_papers", "ai_feedback", "study_roadmaps",
+                         "user_ai_profile", "user_profile_quota", "user_daily_picks")
+    with db._write_lock:
+        for tbl in orphan_uid_tables:
+            try:
+                orph = [r[0] for r in conn.execute(
+                    "SELECT DISTINCT uid FROM %s" % tbl).fetchall() if r[0] not in valid_uids]
+                if orph:
+                    q = ",".join("?" * len(orph))
+                    print("  孤儿 %s: %d 个 uid" % (tbl, len(orph)))
+                    if apply:
+                        conn.execute("DELETE FROM %s WHERE uid IN (%s)" % (tbl, q), orph)
+            except Exception:
+                pass
+        # post_concepts 没有 uid 列：清理帖子已不存在的知识点（仅孤儿，不碰真实帖子）
+        try:
+            orphan_concepts = conn.execute(
+                "SELECT COUNT(*) FROM post_concepts WHERE postId NOT IN (SELECT id FROM posts)"
+            ).fetchone()[0]
+            if orphan_concepts:
+                print("  孤儿 post_concepts: %d 条" % orphan_concepts)
+                if apply:
+                    conn.execute("DELETE FROM post_concepts WHERE postId NOT IN (SELECT id FROM posts)")
+        except Exception:
+            pass
+
     if not test_uids:
         print("\n没有测试账号，其他数据不动。")
         return 0

@@ -43,6 +43,7 @@ DATA_DIR = os.path.join(DATA_ROOT, "data")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
 RESETS_FILE = os.path.join(DATA_DIR, "resets.json")
 EMAIL_CODES_FILE = os.path.join(DATA_DIR, "email_codes.json")
+EMAIL_SEND_LOG_FILE = os.path.join(DATA_DIR, "email_send_log.json")
 ADMINS_FILE = os.path.join(DATA_ROOT, "admins.json")
 MAIL_CONFIG_FILE = os.path.join(DATA_ROOT, "mail_config.json")
 DATA_ROOT_FROM_ENV = bool(_ENV_DATA_ROOT)
@@ -284,47 +285,40 @@ def delete_user(uid):
 # 光有账号还不够：进后台还要输入站长/管理员密钥。
 # 站长可以在后台改这个密钥，改完落盘到 <根>\admin_key.json，重启也保持。
 OWNER_FALLBACK = "AnxueP"          # admins.json 没写 owner 时，用这个名字当站长
-# 不再硬编码默认密钥。
-#
-# 之前这里硬编码了一个默认密钥。那是个真实可用的值，
-# 一旦仓库公开，任何人 clone 下来都能用它进后台。
-# 现在改成：首次运行时随机生成一个，写进 admin_key.json。
-DEFAULT_KEY_PREFIX = "anstudy-"
+# 后台密钥没有「默认值」：首次启动随机生成并写入 admin_key.json；
+# 文件不存在时由 ensure_owner_key() 在启动时重新随机生成（只打印一次）。
 KEY_FILE = os.path.join(DATA_ROOT, "admin_key.json")
 KEY_MIN_LEN = 6
 KEY_MAX_LEN = 64
 
 
-def load_owner_key():
-    """
-    返回当前生效的后台密钥。
+def ensure_owner_key():
+    """启动时调用：admin_key.json 不存在就随机生成一个并只打印一次。
 
-    优先读 admin_key.json；不存在就**随机生成一个并存盘**。
-
-    为什么不再退回硬编码默认值：
-      默认值会随源码一起公开，等于人人都有后台钥匙。
-      随机生成虽然意味着「站长第一次得去文件里看密码」，
-      但这是安全的代价 —— 首次启动会把密钥打印到控制台。
+    返回 (key, generated)。文件存在但内容无效也视为未初始化，重新生成。
+    后台解锁接口不会在文件缺失时自动生成（避免被猜出流程）；启动时生成。
     """
     data = _load(KEY_FILE, None)
     if isinstance(data, dict):
         k = data.get("key")
         if isinstance(k, str) and k.strip():
-            return k.strip()
-
-    # 首次运行：生成随机密钥
+            return k.strip(), False
     import secrets as _secrets
-    new_key = DEFAULT_KEY_PREFIX + _secrets.token_urlsafe(12)
-    try:
-        _save(KEY_FILE, {"key": new_key, "updatedAt": int(time.time() * 1000)})
-        print("  [后台] 首次运行，已生成站长密钥并写入 %s" % KEY_FILE, flush=True)
-        print("  [后台] 站长密钥: %s" % new_key, flush=True)
-        print("  [后台] 请妥善保存；登录后台需要它。", flush=True)
-    except Exception as ex:
-        # 落盘失败也不能退回公开默认值 —— 宁可给个临时随机值
-        print("  [后台] 警告：无法写入 %s（%s），本次使用临时随机密钥" % (KEY_FILE, ex), flush=True)
-        print("  [后台] 临时站长密钥: %s" % new_key, flush=True)
-    return new_key
+    new_key = "vls" + _secrets.token_urlsafe(18)
+    _save(KEY_FILE, {"key": new_key, "updatedAt": int(time.time() * 1000)})
+    print("  [后台] 首次启动：已随机生成后台密钥并写入 admin_key.json", flush=True)
+    print("  [后台] 后台密钥（只显示这一次，请妥善保存）: %s" % new_key, flush=True)
+    return new_key, True
+
+
+def load_owner_key():
+    """返回当前生效的后台密钥；文件不存在时返回空串（不自动生成）。"""
+    data = _load(KEY_FILE, None)
+    if isinstance(data, dict):
+        k = data.get("key")
+        if isinstance(k, str) and k.strip():
+            return k.strip()
+    return ""
 
 
 def save_owner_key(new_key):
@@ -336,21 +330,17 @@ def save_owner_key(new_key):
         return False, "密钥最多 %d 位" % KEY_MAX_LEN
     if any(c.isspace() for c in k):
         return False, "密钥不能包含空格"
-    # 允许改回默认值 —— 站长可能就是想恢复它。
-    # 安全提示交给后台的「仍在用默认密钥」徽标，不在接口层硬拦。
     _save(KEY_FILE, {"key": k, "updatedAt": int(time.time() * 1000)})
     return True, None
 
 
 def key_is_custom():
-    """
-    密钥是否由站长设置过。
+    """后台密钥文件存在且有效。（不存在没有默认密钥，后台会拒绝解锁）"""
+    return bool(load_owner_key())
 
-    注意：现在没有「默认密钥」这个概念了 —— 首次运行即自动生成，
-    所以只要密钥文件存在就算已设置。调用方（后台页面）不再提示
-    「你还在用默认密钥」，因为不存在默认密钥。
-    """
-    return os.path.isfile(KEY_FILE)
+
+def key_initialized():
+    return key_is_custom()
 
 # 密钥尝试限流：同一 IP 5 次失败后锁 10 分钟
 _KEY_FAILS = {}                    # ip -> {"count": n, "until": ts}
@@ -399,7 +389,10 @@ def check_owner_key(key, ip="-"):
     """校验后台密钥。成功返回 True；失败会计数，超限锁定。"""
     if key_locked(ip) > 0:
         return False, "尝试次数过多，请 %d 秒后再试" % key_locked(ip)
-    if hmac.compare_digest(str(key or ""), load_owner_key()):
+    current = load_owner_key()
+    if not current:
+        return False, "后台密钥尚未初始化，请重启服务或让站长设置"
+    if hmac.compare_digest(str(key or ""), current):
         _KEY_FAILS.pop(_client_ip(ip), None)
         return True, None
     rec = _KEY_FAILS.setdefault(_client_ip(ip), {"count": 0, "until": 0})
@@ -777,7 +770,44 @@ def _prune_codes(codes):
     return {k: v for k, v in codes.items() if (v or {}).get("expires", 0) > now}
 
 
-def send_register_code(name, email):
+def _send_log():
+    """邮箱验证码发送记录：用于 IP 限流、每日上限和过期清理。"""
+    d = _load(EMAIL_SEND_LOG_FILE, {})
+    return d if isinstance(d, dict) else {}
+
+
+def _send_allowed(email, ip):
+    """同一邮箱/IP 每分钟 1 次；同一邮箱每天 5 次、同一 IP 每天 30 次。"""
+    now = time.time()
+    log = _send_log()
+    # 清理：只保留最近 24h 的记录
+    log = {k: v for k, v in log.items() if isinstance(v, list) and any(t > now - 86400 for t in v)}
+    def recent(key, window):
+        return sum(1 for t in log.get(key, []) if t > now - window)
+    # 同一邮箱 60 秒（已有旧逻辑也保留）
+    if recent("e:" + email, 60) >= 1:
+        return False, "发得太频繁，请 60 秒后再试"
+    # IP 每分钟 1 次
+    if ip and recent("ip:" + ip, 60) >= 1:
+        return False, "请求太频繁，请 60 秒后再试"
+    # 日上限
+    if recent("e:" + email, 86400) >= 5:
+        return False, "这个邮箱今天发送次数已用完"
+    if ip and recent("ip:" + ip, 86400) >= 30:
+        return False, "今天的发送次数已用完，请明天再试"
+    return True, ""
+
+
+def _send_mark(email, ip):
+    now = time.time()
+    log = _send_log()
+    log.setdefault("e:" + email, []).append(now)
+    if ip:
+        log.setdefault("ip:" + ip, []).append(now)
+    _save(EMAIL_SEND_LOG_FILE, log)
+
+
+def send_register_code(name, email, ip=""):
     """给注册流程发一个验证码。返回 {ok, hint/devCode}。"""
     email = (email or "").strip()
     if not email:
@@ -791,11 +821,14 @@ def send_register_code(name, email):
             return {"ok": False, "error": "该邮箱已注册"}
 
         codes = _prune_codes(load_email_codes())
-        # 同一个邮箱 60 秒只能发一次，防止被当短信轰炸机用
+        allowed, why = _send_allowed(email, ip)
+        if not allowed:
+            return {"ok": False, "error": why}
         old = codes.get(email) or {}
         if old and time.time() - float(old.get("sent", 0)) < 60:
             wait = int(60 - (time.time() - float(old.get("sent", 0))))
             return {"ok": False, "error": "发得太频繁，请 %d 秒后再试" % max(1, wait)}
+        _send_mark(email, ip)
 
         code = "".join(random.choice(string.digits) for _ in range(6))
         codes[email] = {

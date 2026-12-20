@@ -30,6 +30,22 @@ try:
     check("JSON retry makes at most 2 calls", ok and len(calls) == 2 and calls == [0, 0], (ok, calls))
 finally:
     ai_tools.ai.ask_msgs = orig
+# 1b. 发版前文案/入口回归（纯本地，不依赖模型）
+h = open(os.path.join(ROOT, "forum.html"), encoding="utf-8").read()
+aicfg = open(os.path.join(ROOT, "ai_config.example.json"), encoding="utf-8").read()
+check("old GLM model removed from UI/config/defaults",
+      "glm-4.5-flash" not in h and "glm-4.5-flash" not in aicfg
+      and "glm-4.7-flash" in h, "stale model string")
+check("pay QR wording has no local absolute path",
+      "D:\\ltcs" not in h and "pay-qr.png" not in h and "收款码由站长在后台配置" in h)
+check("forgot ids unique", h.count('id="fCode"') == 1 and 'id="forgotFCode"' in h)
+check("recovery wording email-only", "邮箱（用于找回密码）" in h and "二选一" not in h)
+check("no default admin key wording", "默认密钥" not in h and "恢复为默认密钥" not in h)
+check("timer copy matches server-side timing", "时间照样算" not in h and "切走也会继续计时" in h)
+check("today recommendation UI exists", 'id="todayRec"' in h)
+check("post tag and sandbox explainer entries exist",
+      "/api/ai/post-tags" in h and "AI 解释报错" in h)
+
 # 2. 注册测试用户
 suffix = uuid.uuid4().hex[:8]; name = "t_" + suffix
 msg = "t_" + uuid.uuid4().hex[:8]; mail = msg + "@example.com"
@@ -106,4 +122,29 @@ finally:
             except Exception: pass
     except Exception: pass
     db.clear_test_data()
+
+# 1c. 验证码/密钥的离线边界（不改动真实数据文件）
+import tempfile as _tf, shutil as _sh
+_orig_key = acct.load_owner_key
+_tmp = _tf.mkdtemp(prefix="aicfg_")
+try:
+    acct.EMAIL_SEND_LOG_FILE = os.path.join(_tmp, "email_send_log.json")
+    email = "t_%s@example.com" % uuid.uuid4().hex[:8]
+    ok1, _ = acct._send_allowed(email, "127.0.0.1")
+    acct._send_mark(email, "127.0.0.1")
+    ok2, why = acct._send_allowed(email, "127.0.0.1")
+    check("sendcode first allowed then minute-blocked", ok1 and not ok2 and "频繁" in why, (ok1, ok2, why))
+    # missing key denies unlock, ensure generates random and never reuses
+    acct.KEY_FILE = os.path.join(_tmp, "admin_key.json")
+    check("missing admin key denies unlock", acct.check_owner_key("anything", "127.0.0.9")[0] is False)
+    k1, gen1 = acct.ensure_owner_key(); k2, gen2 = acct.ensure_owner_key()
+    check("admin key random-generated once", gen1 and not gen2 and k1 == k2 and k1.startswith("vls"), (gen1, gen2))
+    os.remove(acct.KEY_FILE)
+    k3, gen3 = acct.ensure_owner_key()
+    check("deleted admin key regenerates a new random key", gen3 and k3 != k1)
+finally:
+    acct.KEY_FILE = os.path.join(acct.DATA_ROOT, "admin_key.json")
+    acct.EMAIL_SEND_LOG_FILE = os.path.join(acct.DATA_DIR, "email_send_log.json")
+    _sh.rmtree(_tmp, ignore_errors=True)
+
 print("\nFAILED: %d" % len(FAILS)); sys.exit(1 if FAILS else 0)

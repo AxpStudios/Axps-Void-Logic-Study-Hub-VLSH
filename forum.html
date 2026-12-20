@@ -118,8 +118,8 @@
         <div class="hint" id="handleHint">别人可以用 @用户码 找到你并登录</div>
       </div>
       <div class="field hidden" id="fContact">
-        <label id="contactLabel">邮箱或手机号（二选一，用于找回密码）</label>
-        <input id="authContact" type="text" autocomplete="email" placeholder="邮箱或手机号（二选一，用于找回密码）" maxlength="80">
+        <label id="contactLabel">邮箱（用于找回密码）</label>
+        <input id="authContact" type="text" autocomplete="email" placeholder="邮箱（用于找回密码）" maxlength="80">
       </div>
 
       <!-- 邮箱验证码：只在新注册时出现（/api/auth/needverify 说要不要） -->
@@ -163,11 +163,11 @@
         <label>注册邮箱</label>
         <input id="forgotEmail" type="email" placeholder="you@example.com">
       </div>
-      <div class="field hidden" id="fCode">
+      <div class="field hidden" id="forgotFCode">
         <label>重置码</label>
         <input id="forgotCode" type="text" inputmode="numeric" placeholder="6 位数字" maxlength="6">
       </div>
-      <div class="field hidden" id="fNewPass">
+      <div class="field hidden" id="forgotFNewPass">
         <label>新密码</label>
         <input id="forgotPass" type="password" placeholder="至少 6 位" maxlength="64">
       </div>
@@ -283,13 +283,13 @@
             <div class="pomo-info">
               <div class="pomo-title" id="pomoTitle">准备好了就开始</div>
               <div class="pomo-sub" id="pomoSub">
-                关掉标签页也没关系，时间照样算。
+                计时以服务端开始时间为准：关掉标签页或切走也会继续计时。
               </div>
               <div class="pomo-acts">
                 <button class="btn btn-sm btn-primary" id="btnPomoStart">开始专注</button>
                 <button class="btn btn-sm btn-ghost" id="btnPomoStop" hidden>放弃</button>
               </div>
-              <div class="pomo-away" id="pomoAway">检测到你切走了，专注时长不会增加。</div>
+              <div class="pomo-away" id="pomoAway">你切到别的标签页了，计时按服务端开始时间计算。</div>
             </div>
           </div>
           <div class="pomo-week" id="pomoWeekMini"></div>
@@ -1662,7 +1662,7 @@ vague | adj. 模糊的"></textarea>
         <h4 style="margin:0 0 4px">收款方式</h4>
         <div class="set-d" style="margin-bottom:12px">
           填了之后，用户在「设置 → 赞助」里能看到怎么付钱。
-          收款码图片放 <code id="qrPathHint">D:\ltcs\pay-qr.png</code>，刷新即生效。
+          收款码由站长在后台配置
         </div>
         <div class="mem-form">
           <input id="payWechatInput" type="text" placeholder="微信号（可选）" maxlength="60">
@@ -1731,7 +1731,7 @@ vague | adj. 模糊的"></textarea>
         <div class="row2">
           <div class="field">
             <label>模型（按顺序尝试，逗号分隔）</label>
-            <input id="aiModelsInput" type="text" placeholder="glm-4-flash, glm-4.5-flash">
+            <input id="aiModelsInput" type="text" placeholder="glm-4-flash, glm-4.7-flash">
           </div>
           <div class="field">
             <label>启用状态</label>
@@ -1772,7 +1772,7 @@ vague | adj. 模糊的"></textarea>
       </div>
       <div class="rule-hint" style="margin-top:12px">
         Key 只存在服务器 <code>&lt;项目根&gt;\..\ai_config.json</code> 里，页面永远拿不到完整 Key（只显示脱敏后的形态）。
-        推荐用 <code>glm-4-flash</code>，永久免费；<code>glm-4.5-flash</code> 同样免费，但 2026-01-30 会下线。
+        推荐用 <code>glm-4-flash</code> 或 <code>glm-4.7-flash</code>（免费模型列表按顺序尝试，失败自动换下一个）。
         <br>
         DeepSeek 只有赞助过的用户能用，每天 30 轮对话、5000 tokens。没填 Key 时，赞助用户会自动退回免费的 GLM。
       </div>
@@ -1817,7 +1817,7 @@ vague | adj. 模糊的"></textarea>
           <div class="s" id="keyStatusLine">读取中…</div>
         </div>
         <div class="acts">
-          <span class="badge-key" id="keyDefaultBadge" hidden>仍在用默认密钥</span>
+          <span class="badge-key" id="keyDefaultBadge" hidden></span>
         </div>
       </div>
       <div class="glass" style="padding:16px;margin-top:12px">
@@ -1841,8 +1841,8 @@ vague | adj. 模糊的"></textarea>
         </div>
       </div>
       <div class="rule-hint" style="margin-top:12px">
-        改完立即生效，下次进后台要用新密钥。密钥存在服务器 <code>&lt;项目根&gt;\..\admin_key.json</code>，
-        页面上永远不回显完整内容。忘记密钥时可以删掉该文件，恢复为默认密钥。
+        改完立即生效，下次进后台要用新密钥。密钥由服务首次启动时随机生成并保存在服务器上，
+        页面上永远不回显完整内容。忘记密钥时请删除服务器上的 admin_key.json 后重启服务，系统会重新随机生成（只显示一次）。
       </div>
     </div>
 
@@ -6046,8 +6046,8 @@ vague | adj. 模糊的"></textarea>
       : '准备好了就开始';
     if (sub) {
       sub.textContent = running
-        ? '关掉标签页也没关系，时间照样算。这段时间别切走。'
-        : '关掉标签页也没关系，时间照样算。满 ' + pomo.target + ' 分钟得 20 积分。';
+        ? '计时以服务端开始时间为准：关掉标签页或切走也会继续计时。'
+        : '计时以服务端开始时间为准：关掉标签页或切走也会继续计时。满 ' + pomo.target + ' 分钟得 20 积分。';
     }
   }
 
@@ -6758,7 +6758,7 @@ vague | adj. 模糊的"></textarea>
     $('tabLogin').classList.toggle('on', login);
     $('tabRegister').classList.toggle('on', !login);
     $('authTitle').textContent = login ? '欢迎回来' : '创建账号';
-    $('authSub').textContent = login ? '登录后即可发帖、留言' : '注册一个账号：用户名 + 密码 + 邮箱或手机号';
+    $('authSub').textContent = login ? '登录后即可发帖、留言' : '注册一个账号：用户名 + 密码 + 邮箱（手机号仅用于登录）';
     $('nameLabel').textContent = login ? '用户名 / 邮箱 / 手机号' : '用户名';
     $('authName').placeholder = login ? '用户名 / 邮箱 / 手机号' : '用户名（2-16 位，不含游戏娱乐相关字）';
     $('fPass2').classList.toggle('hidden', login);
@@ -6769,15 +6769,15 @@ vague | adj. 模糊的"></textarea>
     if (!login) {
       $('authSub').textContent = state.needVerify
         ? '注册需要邮箱验证：用户名 + 密码 + 邮箱 + 验证码'
-        : '注册一个账号：用户名 + 密码 + 邮箱或手机号';
+        : '注册一个账号：用户名 + 密码 + 邮箱（手机号仅用于登录）';
       // 要验证时只收邮箱（手机验证码要走短信通道，暂时没接）
       if (state.needVerify) {
         $('contactLabel').textContent = '邮箱（用于验证和找回密码）';
         $('authContact').placeholder = '你的邮箱';
         $('authContact').setAttribute('autocomplete', 'email');
       } else {
-        $('contactLabel').textContent = '邮箱或手机号（二选一，用于找回密码）';
-        $('authContact').placeholder = '邮箱或手机号（二选一，用于找回密码）';
+        $('contactLabel').textContent = '邮箱（用于找回密码）';
+        $('authContact').placeholder = '邮箱（用于找回密码）';
       }
     } else {
       $('authSub').textContent = '登录后即可发帖、留言';
@@ -8420,7 +8420,7 @@ vague | adj. 模糊的"></textarea>
       $('payNoteInput').value = r.note || '';
       $('payHint').textContent = r.has_qr
         ? '收款码已就位'
-        : '还没有收款码图片，放一张到 pay-qr.png 就会显示';
+        : '收款码由站长在后台配置';
       $('payHint').className = 'hint' + (r.has_qr ? ' ok' : '');
     } catch (e) {}
   }
@@ -8595,10 +8595,8 @@ vague | adj. 模糊的"></textarea>
     }
     $('btnChangeKey').disabled = false;
     $('keyCur').disabled = $('keyNew').disabled = $('keyNew2').disabled = false;
-    line.textContent = r.isDefault
-      ? '当前使用默认密钥，建议尽快改成自己的'
-      : '已设置自定义密钥（' + (r.minLen || 6) + '–' + (r.maxLen || 64) + ' 位）';
-    badge.hidden = !r.isDefault;
+    line.textContent = '后台密钥已初始化（' + (r.minLen || 6) + '–' + (r.maxLen || 64) + ' 位），可在此修改';
+    badge.hidden = true;
     $('keyChangeMsg').textContent = '';
     $('keyCur').value = $('keyNew').value = $('keyNew2').value = '';
   }
@@ -9109,8 +9107,8 @@ vague | adj. 模糊的"></textarea>
         msg.textContent = r.devCode
           ? ('邮件通道未就绪，重置码直接给你：' + r.devCode + (r.warn ? '（' + r.warn + '）' : ''))
           : (r.warn || r.hint || '重置码已发送');
-        $('fCode').classList.remove('hidden');
-        $('fNewPass').classList.remove('hidden');
+        $('forgotFCode').classList.remove('hidden');
+        $('forgotFNewPass').classList.remove('hidden');
         $('btnForgot').textContent = '确认重置';
         forgotStage = 2;
         return;
@@ -9122,8 +9120,8 @@ vague | adj. 模糊的"></textarea>
       if (!r.ok) { msg.textContent = r.error || '重置失败'; return; }
       msg.classList.add('ok');
       msg.textContent = '密码已重置，请用新密码登录';
-      $('fCode').classList.add('hidden');
-      $('fNewPass').classList.add('hidden');
+      $('forgotFCode').classList.add('hidden');
+      $('forgotFNewPass').classList.add('hidden');
       $('btnForgot').textContent = '发送重置码';
       forgotStage = 1;
       setTimeout(() => show('auth'), 800);

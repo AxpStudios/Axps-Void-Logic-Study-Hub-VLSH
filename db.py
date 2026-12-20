@@ -1477,6 +1477,7 @@ def clear_test_data(extra_prefixes=()):
             continue
         conn.execute("DELETE FROM replies WHERE postId=?", (r["id"],))
         conn.execute("DELETE FROM ai_cache WHERE postId=?", (r["id"],))
+        conn.execute("DELETE FROM post_concepts WHERE postId=?", (r["id"],))
         conn.execute("DELETE FROM posts WHERE id=?", (r["id"],))
         n += 1
     return n

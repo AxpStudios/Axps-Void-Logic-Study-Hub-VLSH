@@ -67,7 +67,10 @@ try:
     if os.path.isfile(ADMINS):
         BACKUP_ADMINS = open(ADMINS, encoding="utf-8").read()
     BACKUP_KEY = open(KEYFILE, encoding="utf-8").read() if os.path.isfile(KEYFILE) else None
-    ensure_keyfile_absent()
+    # 新语义：没有默认密钥；测试需要一把已初始化的密钥，生成并写入测试密钥后解锁/修改。
+    with open(KEYFILE, "w", encoding="utf-8") as f:
+        json.dump({"key": "TestKey-" + os.urandom(8).hex(), "updatedAt": 0}, f)
+    TEST_KEY = json.load(open(KEYFILE, encoding="utf-8"))["key"]
 
     # 用临时站长账号（密码已知）
     st, r = call("POST", "/api/auth/register",
@@ -80,16 +83,15 @@ try:
         json.dump({"owner": "key_owner", "names": ["key_owner"]}, f, ensure_ascii=False, indent=2)
     os.replace(tmp, ADMINS)
 
-    # 默认密钥解锁
-    st, r = call("POST", "/api/admin/unlock", {"key": acct.load_owner_key()}, token=tok)
-    check("unlock with default key", st == 200 and r.get("ok"), (st, r))
+    # 随机初始化密钥解锁（不存在默认密钥）
+    st, r = call("POST", "/api/admin/unlock", {"key": TEST_KEY}, token=tok)
+    check("unlock with initialized random key", st == 200 and r.get("ok"), (st, r))
     adm = r.get("adminToken")
 
     # keyinfo：语义变了（不再有默认密钥）
     st, r = call("GET", "/api/admin/keyinfo", token=tok, admin=adm)
-    # 语义变了：不再有硬编码默认密钥，首次运行即随机生成
-    # 所以 isDefault 永远是 False
-    check("keyinfo isDefault 恒为 False", st == 200 and r.get("isDefault") is False, (st, r))
+    # 随机密钥已初始化：isDefault 为 False
+    check("keyinfo isDefault False after random init", st == 200 and r.get("isDefault") is False, (st, r))
 
     # 错误当前密钥被拒
     st, r = call("POST", "/api/admin/change-key",
@@ -98,23 +100,23 @@ try:
 
     # 新密钥太短
     st, r = call("POST", "/api/admin/change-key",
-                 {"current": acct.load_owner_key(), "new": "abc", "confirm": "abc"}, token=tok, admin=adm)
+                 {"current": TEST_KEY, "new": "abc", "confirm": "abc"}, token=tok, admin=adm)
     check("reject short key", st == 400, (st, r))
 
     # 两次不一致
     st, r = call("POST", "/api/admin/change-key",
-                 {"current": acct.load_owner_key(), "new": "newkey123", "confirm": "other123"}, token=tok, admin=adm)
+                 {"current": TEST_KEY, "new": "newkey123", "confirm": "other123"}, token=tok, admin=adm)
     check("reject mismatch", st == 400, (st, r))
 
     # 与当前密钥相同 -> 拒绝
     st, r = call("POST", "/api/admin/change-key",
-                 {"current": acct.load_owner_key(), "new": acct.load_owner_key(), "confirm": acct.load_owner_key()}, token=tok, admin=adm)
+                 {"current": TEST_KEY, "new": TEST_KEY, "confirm": TEST_KEY}, token=tok, admin=adm)
     check("reject same as current", st == 400, (st, r))
 
 
     # 正常修改
     # 记下原密钥：后面要测「改回来」
-    ORIG_KEY = acct.load_owner_key()
+    ORIG_KEY = TEST_KEY
 
     st, r = call("POST", "/api/admin/change-key",
                  {"current": ORIG_KEY, "new": "MyNewKey2026", "confirm": "MyNewKey2026"},

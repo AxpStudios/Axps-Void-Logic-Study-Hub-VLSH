@@ -370,15 +370,15 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 19 backend files / 17,840 lines, `forum.html` 11,741 lines,
-46 test suites / 10,256 lines (`tests/`).
+**Code size:** 19 backend files / 17,878 lines, `forum.html` 11,739 lines,
+46 test suites / 10,299 lines (`tests/`).
 
 ### Module reference
 
 | Module | Lines | What it does |
 |--------|-------|--------------|
-| `serve.py` | ~5,000 | HTTP server, route table (137 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
-| `db.py` | ~4,300 | All SQLite access (162 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights |
+| `serve.py` | ~5,441 | HTTP server, route table (152 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
+| `db.py` | ~4,939 | All SQLite access (185 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights |
 | `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings |
 | `ai_summary.py` | ~670 | Model call layer (GLM/DeepSeek), rate limits, provider list, DeepSeek web search |
 | `ai_tools.py` | ~716 | Post tools: quiz, cards, keywords, related, translate, dictionary, variants, examples |
@@ -393,7 +393,7 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
 | `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,741 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,739 / — / — | Frontend SPA + styles + liquid-glass WebGL |
 
 ---
 
@@ -542,7 +542,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons, …) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 45 self-test suites (10,147 lines total) |
+| `tests/` | Yes | 46 self-test suites (10,299 lines total) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style

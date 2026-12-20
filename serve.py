@@ -2623,8 +2623,9 @@ def h_POST_api_auth_register(app, ctx):
 @route("POST", "/api/auth/sendcode")
 def h_POST_api_auth_sendcode(app, ctx):
     q, body = ctx["q"], ctx["body"]
-    # 不登录也能调：这是注册流程的第一步
-    res = acct.send_register_code(body.get("name", ""), body.get("email", ""))
+    # 不登录也能调：这是注册流程的第一步。IP 维度限流在 accounts 内做（含日上限）。
+    ip = app.client_address[0] if app.client_address else "-"
+    res = acct.send_register_code(body.get("name", ""), body.get("email", ""), ip=ip)
     if not res.get("ok"):
         return app._err(res.get("error") or "发送失败")
     out = {"hint": res.get("hint") or "验证码已发送"}
@@ -5371,6 +5372,9 @@ def main():
         except EOFError:
             pass
         return
+
+    # 后台密钥：没有 admin_key.json 就随机生成一个（只打印一次）；绝无默认值。
+    acct.ensure_owner_key()
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

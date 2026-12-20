@@ -32,8 +32,8 @@ DEFAULT_CONFIG = {
 
     # ---- 智谱云端（免费档）
     "base_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-    # 免费模型：GLM-4-Flash 永久免费；GLM-4.5-Flash 也是免费的，但 2026-01-30 下线
-    "models": ["glm-4-flash", "glm-4.5-flash"],
+    # 免费模型：GLM-4-Flash / GLM-4.7-Flash（默认列表只放当前可用的模型）
+    "models": ["glm-4-flash", "glm-4.7-flash"],
     "api_key": "",
     "timeout": 45,
 

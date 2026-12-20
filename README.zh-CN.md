@@ -361,7 +361,7 @@ VLSH/
 ├── web_search.py       联网检索
 ├── attachments.py      上传校验与存储
 ├── launch.py / .start.*  多平台启动入口
-├── tests/              45 个自测套件
+├── tests/              46 个自测套件
 ├── tools/              开发工具（推送、打包、清理、迁移）
 ├── assets/             图标
 ├── vendor/             第三方库（KaTeX、highlight.js、Mermaid）
@@ -370,15 +370,15 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 19 个文件 / 17,840 行，前端 `forum.html` 11,741 行，
-测试 46 个套件 / 10,256 行（`tests/`）。
+**代码规模：** 后端 19 个文件 / 17,878 行，前端 `forum.html` 11,739 行，
+测试 46 个套件 / 10,299 行（`tests/`）。
 
 ### 模块职责速查
 
 | 模块 | 行数 | 干什么 |
 |------|------|--------|
-| `serve.py` | ~5,000 | HTTP 服务、路由表（137 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
-| `db.py` | ~4,300 | 所有 SQLite 读写（162 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察 |
+| `serve.py` | ~5,441 | HTTP 服务、路由表（152 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
+| `db.py` | ~4,939 | 所有 SQLite 读写（185 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察 |
 | `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置 |
 | `ai_summary.py` | ~670 | 模型调用层（GLM/DeepSeek）、限流、provider 清单、DeepSeek 联网搜索 |
 | `ai_tools.py` | ~716 | 帖子级工具：出题、复习卡、关键词、相关推荐、翻译、查词、变式题、例句 |
@@ -393,7 +393,7 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,741 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,739 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
 
 ---
 
@@ -478,6 +478,8 @@ SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**41 �
 | 路线图进度 | toggle 在 SQL 里按 `uid` 限定，只接受该路线图有效步骤下标；站内链接渲染前正则校验 `p_...` |
 | 模型输出 | JSON 统一走 `parse_json_retry`：最多 2 次调用（1 次重试 + 0.25s 退避），失败回退已有错题或报错 |
 
+**后台密钥与验证码：** 首次启动时若没有 `admin_key.json`，由 `accounts.ensure_owner_key()` 随机生成并只在服务器日志打印一次；文件缺失时后台解锁会拒绝，不会回退任何默认值。验证码发送对同一邮箱和同一 IP 各做每分钟 1 次、每日上限（邮箱 5 次、IP 30 次）；同一验证码错误 5 次作废；过期验证码和 24 小时前的发送记录自动清理。
+
 **内容审核三道防线：** 词表拦截 → AI 判断 → 结构检查（防纯链接、重复灌水、无意义字符）。
 论坛严格只聊学习，闲聊和娱乐会被拒绝。
 
@@ -538,7 +540,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `admins.json` | 否 | 管理员名单 |
 | `assets/` | 是 | 图标（favicon、PWA 图标等） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
-| `tests/` | 是 | 45 个自测套件（共 10,147 行） |
+| `tests/` | 是 | 46 个自测套件（共 10,299 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
 
 ### 代码风格
