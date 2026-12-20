@@ -12,6 +12,24 @@
 
 ---
 
+## Table of Contents
+
+- [Quick Start](#quick-start)
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Security](#security)
+- [Third-party login](#third-party-login)
+- [Testing](#testing)
+- [Status](#status)
+- [Known Limitations](#known-limitations)
+- [License](#license)
+- [Author](#author)
+- [Credits](#credits)
+- [API reference](API.md)
+
+---
+
 ## Quick Start
 
 **Requirements:** Python 3.9+. Works on Windows / Linux / macOS.
