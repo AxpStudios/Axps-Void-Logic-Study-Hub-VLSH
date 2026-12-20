@@ -7,6 +7,22 @@
  * 沙盒 iframe 样式（buildSandboxDoc 用），不属于这里。
  */
 
+  /* VLSH 品牌字体：仅用于顶栏字标/英文副标，本地自托管，OFL 许可见 assets/fonts。 */
+  @font-face {
+    font-family: "VLSH Outfit";
+    src: url("/assets/fonts/vlsh-outfit-latin-var.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "VLSH Manrope";
+    src: url("/assets/fonts/vlsh-manrope-latin-var.woff2") format("woff2");
+    font-weight: 200 800;
+    font-style: normal;
+    font-display: swap;
+  }
+
   * { margin: 0; padding: 0; box-sizing: border-box; }
   :root {
     --r-card: 18px;
@@ -439,23 +455,31 @@
     border-bottom: 1px solid var(--line);
   }
   body.ui-dark header.topbar { background: rgba(8,12,24,.62); }
-  .logo { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-  /* logo 用图片。原图是圆形绿底的插画，本身带圆角感，
-     不需要再套 border-radius（套了会把花朵切掉）。 */
+  .logo {
+    display: flex; align-items: center; gap: 11px; cursor: pointer;
+    -webkit-user-select: none; user-select: none;
+  }
+  /* 品牌图形自带透明留白，不再裁切或另叠背景渐变。 */
   .logo .mark {
-    width: 34px; height: 34px;
+    width: 42px; height: 42px;
     display: block; flex: 0 0 auto;
     object-fit: contain;
-    /* 原图边缘是浅绿色，加一点柔和描边让它在浅色顶栏上不糊 */
-    filter: drop-shadow(0 2px 6px rgba(20,80,40,.18));
+    filter: drop-shadow(0 4px 9px rgba(70, 42, 190, .24));
   }
-  .logo b { font-size: 17px; letter-spacing: .02em; white-space: nowrap; }
-  /* 全名太长，(VLSH) 缩写用小一号字压一压，不然顶栏挤爆 */
-  .logo b .logo-abbr {
-    font-size: 13px; font-weight: 600; margin-left: 4px;
-    color: var(--ink-faint); letter-spacing: .02em;
+  body.ui-dark .logo .mark { filter: drop-shadow(0 4px 11px rgba(101, 66, 245, .34)); }
+  .logo .logo-copy { display: flex; flex-direction: column; align-items: flex-start; }
+  .logo .logo-wordmark {
+    display: block; color: var(--ink);
+    font-family: "VLSH Outfit", "Segoe UI", sans-serif;
+    font-size: 24px; font-weight: 800; line-height: 1;
+    letter-spacing: .035em; white-space: nowrap;
   }
-  .logo small { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink-faint); letter-spacing: .04em; }
+  .logo .logo-sub {
+    display: block; margin-top: 4px; color: var(--ink-faint);
+    font-family: "VLSH Manrope", "Segoe UI", sans-serif;
+    font-size: 10.5px; font-weight: 600; line-height: 1.15;
+    letter-spacing: .015em; white-space: nowrap;
+  }
   .topbar .spacer { flex: 1; }
   /* 「⋯」只给手机用 */
   .only-phone { display: none; }
@@ -4942,21 +4966,15 @@
 
   body[data-layout="phone"] #app { padding: 10px 12px 96px; max-width: none; }
   body[data-layout="phone"] header.topbar {
-    padding: 10px 12px; gap: 10px; margin: 0 -12px;
+    padding: 10px 12px; gap: 8px; margin: 0 -12px;
     /* 手机上顶栏必须一行放下，换行会把用户区挤到第二行 */
     flex-wrap: nowrap;
   }
-  body[data-layout="phone"] .logo small { display: none; }
-  /* 手机顶栏太窄，放不下 "Axp's Void Logic Study Hub"。
-     全名文字用 font-size:0 藏掉，再用 ::after 写一个干净的 VLSH——
-     这样不用改 HTML，桌面端仍然是完整全名。 */
-  body[data-layout="phone"] .logo b { font-size: 0; }
-  body[data-layout="phone"] .logo b .logo-full,
-  body[data-layout="phone"] .logo b .logo-abbr { display: none; }
-  body[data-layout="phone"] .logo b::after {
-    content: "VLSH";
-    font-size: 16px; font-weight: 700; letter-spacing: .02em;
-  }
+  /* 手机顶栏只保留字标 VLSH，英文全名让位给用户码与操作按钮。 */
+  body[data-layout="phone"] .logo { gap: 7px; }
+  body[data-layout="phone"] .logo .mark { width: 34px; height: 34px; }
+  body[data-layout="phone"] .logo .logo-wordmark { font-size: 18px; }
+  body[data-layout="phone"] .logo .logo-sub { display: none; }
   /* 手机上按钮文字缩小，给用户码腾出空间 */
   body[data-layout="phone"] .userbox { gap: 6px; flex-shrink: 0; }
   body[data-layout="phone"] .userbox .btn-sm { padding: .32em .55em; font-size: 11.5px; }
@@ -5086,8 +5104,8 @@
   @media (max-width: 374px) {
     body[data-layout="phone"] #app { padding: 8px 10px 80px; }
     body[data-layout="phone"] header.topbar { padding: 8px 10px; gap: 8px; margin: 0 -10px; }
-    body[data-layout="phone"] .logo b { font-size: 0; }
-    body[data-layout="phone"] .logo b::after { font-size: 14px; }
+    /* 360/320 这类超窄屏还要给站长的完整用户区留位，只保留可辨认的 V 标。 */
+    body[data-layout="phone"] .logo .logo-copy { display: none; }
     body[data-layout="phone"] .post-card { padding: 11px 12px; gap: 8px; }
     body[data-layout="phone"] .post-card h3 { font-size: 14.5px; }
     body[data-layout="phone"] .post-card .excerpt { font-size: 12.5px; }

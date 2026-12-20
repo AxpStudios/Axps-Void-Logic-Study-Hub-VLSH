@@ -364,7 +364,7 @@ VLSH/
 ├── launch.py / .start.*  multi-platform entry points
 ├── tests/              49 self-test suites
 ├── tools/              dev tools (push, package, cleanup, migrate)
-├── assets/             icons
+├── assets/             icons, brand vectors, self-hosted fonts
 ├── vendor/             third-party (KaTeX, highlight.js, Mermaid)
 ├── data/               SQLite database + OAuth config (git-ignored)
 ├── uploads/            user media (git-ignored)
@@ -541,7 +541,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `uploads/` | No | User-uploaded images / video / attachments |
 | `VLSH/../ai_config.json` | No | AI keys (one level above the project, never committed) |
 | `admins.json` | No | Admin list |
-| `assets/` | Yes | Icons (favicon, PWA icons, …) |
+| `assets/` | Yes | Icons (favicon, PWA icons), brand vectors (`brand/`), self-hosted fonts and licences (`fonts/`) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
 | `tests/` | Yes | 49 self-test suites (10,498 lines total) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
@@ -605,6 +605,17 @@ public service, you have to publish your changes.
 ---
 
 ## Credits
+
+### Brand
+
+The VLSH brand identity — the V monogram with a four-point spark, the **VLSH**
+wordmark, the horizontal lockups and the violet/ink palette — is original work
+for VLSH by **AxpStudios**. Source vectors live in `assets/brand/`; the
+favicon, PWA and touch icons are generated from the same mark.
+
+The top bar uses **Outfit** and **Manrope** (SIL Open Font License 1.1),
+subset to Latin and self-hosted from `assets/fonts/` together with their
+licence texts. No font CDN is contacted at runtime.
 
 ### Liquid Glass
 

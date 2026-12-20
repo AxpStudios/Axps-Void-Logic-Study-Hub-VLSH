@@ -12,12 +12,12 @@
 <script defer src="/vendor/highlight/highlight.min.js" onload="window.dispatchEvent(new Event('hljsready'))"></script>
 <!-- 流程图 / 时序图：本地内置，离线可用 -->
 <script defer src="/vendor/mermaid/mermaid.min.js" onload="window.dispatchEvent(new Event('mermaidready'))"></script>
-<link rel="icon" href="/assets/icon-32.png?v=2" sizes="32x32" type="image/png">
-<link rel="icon" href="/assets/icon-64.png?v=2" sizes="64x64" type="image/png">
-<link rel="icon" href="/assets/favicon.ico?v=2" sizes="any">
-<!-- iOS 添加到主屏幕用的图标，必须是 180x180 且不透明底 -->
-<link rel="apple-touch-icon" href="/assets/icon-180.png?v=2">
-<meta name="theme-color" content="#c484dc">
+<link rel="icon" href="/assets/icon-32.png?v=3" sizes="32x32" type="image/png">
+<link rel="icon" href="/assets/icon-64.png?v=3" sizes="64x64" type="image/png">
+<link rel="icon" href="/assets/favicon.ico?v=3" sizes="any">
+<!-- iOS 添加到主屏幕用的图标，180x180 RGBA（四角透明） -->
+<link rel="apple-touch-icon" href="/assets/icon-180.png?v=3">
+<meta name="theme-color" content="#15112E">
 
 <!-- PWA：可「添加到主屏幕」，像原生 App 一样全屏运行 -->
 <link rel="manifest" href="/manifest.json">
@@ -33,10 +33,10 @@
 <div id="app">
   <header class="topbar">
     <div class="logo" id="logoHome">
-      <img class="mark" src="/assets/icon-logo.png?v=2" alt="Axp's Void Logic Study Hub" width="34" height="34">
-      <div>
-        <b><span class="logo-full">Axp's Void Logic Study Hub</span><span class="logo-abbr">(VLSH)</span></b>
-        <small>学习论坛 · 一起学点东西</small>
+      <img class="mark" src="/assets/icon-logo.png?v=3" alt="Axp's Void Logic Study Hub" width="42" height="42">
+      <div class="logo-copy">
+        <b class="logo-wordmark">VLSH</b>
+        <small class="logo-sub">Axp's Void Logic Study Hub</small>
       </div>
     </div>
     <div class="spacer"></div>
@@ -1980,7 +1980,7 @@ vague | adj. 模糊的"></textarea>
     return (dt.getMonth() + 1) + '月' + dt.getDate() + '日';
   }
   // 官方图标，头像为空时用这个当占位
-  const BRAND_ICON = '/assets/icon-logo.png?v=2';
+  const BRAND_ICON = '/assets/icon-logo.png?v=3';
 
   function initials(name) {
     const n = String(name || '?').trim();

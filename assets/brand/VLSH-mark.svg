@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img">
+<defs>
+  <defs>
+    <linearGradient id="m-tile" x1="56" y1="38" x2="458" y2="478" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#261850"/>
+      <stop offset="0.52" stop-color="#171135"/>
+      <stop offset="1" stop-color="#0C0A20"/>
+    </linearGradient>
+    <radialGradient id="m-halo" cx="0.78" cy="0.16" r="0.82">
+      <stop offset="0" stop-color="#8064FF" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#5C3FE8" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#5C3FE8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="m-v" x1="152" y1="150" x2="360" y2="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#957CFF"/>
+      <stop offset="0.52" stop-color="#D4C6FF"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="m-spark" x1="256" y1="162" x2="256" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#BDA9FF"/>
+    </linearGradient>
+  </defs></defs>
+
+<g transform="scale(2.00000000)">
+    <rect x="24" y="24" width="464" height="464" rx="126" fill="url(#m-tile)"/>
+    <rect x="24" y="24" width="464" height="464" rx="126" fill="url(#m-halo)"/>
+    <rect x="27" y="27" width="458" height="458" rx="123" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+    <path d="M155 151 L256 349 L357 151" fill="none" stroke="url(#m-v)" stroke-width="58"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M256 164 C260.5 187 269 195.5 292 200 C269 204.5 260.5 213 256 236 C251.5 213 243 204.5 220 200 C243 195.5 251.5 187 256 164 Z"
+          fill="url(#m-spark)"/>
+    </g>
+</svg>

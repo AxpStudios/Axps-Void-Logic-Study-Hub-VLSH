@@ -18,6 +18,7 @@ C. 键盘快捷键
 D. 筛选记忆
 """
 import io
+import json
 import os
 import re
 import sys
@@ -209,6 +210,33 @@ ii = HTML.find(".logo .mark {")
 seg = HTML[ii:ii + 400] if ii > 0 else ""
 check("mark 样式不再有渐变背景", "linear-gradient" not in seg, seg[:120])
 check("mark 用 object-fit", "object-fit: contain" in seg)
+
+# ---- 品牌系统：本地字体、矢量资产、顶栏字标与 PWA 元数据 ----
+_brand_dir = os.path.join(ASSETS, "brand")
+for _name in ("VLSH-mark.svg", "VLSH-logo-primary-light.svg",
+              "VLSH-logo-dark.svg", "VLSH-social-square.png"):
+    _p = os.path.join(_brand_dir, _name)
+    check("品牌资产存在 %s" % _name, os.path.isfile(_p) and os.path.getsize(_p) > 1000)
+_fonts_dir = os.path.join(ASSETS, "fonts")
+for _name in ("vlsh-outfit-latin-var.woff2", "vlsh-manrope-latin-var.woff2",
+              "OFL-Outfit.txt", "OFL-Manrope.txt"):
+    _p = os.path.join(_fonts_dir, _name)
+    check("品牌字体/许可存在 %s" % _name, os.path.isfile(_p) and os.path.getsize(_p) > 1000)
+check("字体本地自托管", 'font-family: "VLSH Outfit"' in CSS and
+      'font-family: "VLSH Manrope"' in CSS and
+      "/assets/fonts/vlsh-outfit-latin-var.woff2" in CSS and
+      "/assets/fonts/vlsh-manrope-latin-var.woff2" in CSS and
+      "fonts.googleapis.com" not in CSS and "fonts.gstatic.com" not in CSS)
+check("顶栏使用新字标结构",
+      '<b class="logo-wordmark">VLSH</b>' in HTML and
+      '<small class="logo-sub">Axp\'s Void Logic Study Hub</small>' in HTML)
+_manifest = json.load(open(os.path.join(ROOT, "manifest.json"), encoding="utf-8"))
+check("PWA 主题色/背景色同步新品牌",
+      _manifest.get("theme_color") == "#15112E" and
+      _manifest.get("background_color") == "#F7F5FF", _manifest.get("theme_color"))
+check("PWA 图标已刷新缓存版本",
+      bool(_manifest.get("icons")) and
+      all("?v=3" in _i.get("src", "") for _i in _manifest["icons"]))
 
 # ============================================================ E. 文件自检
 print("\n--- E. 语法与规模 ---")

@@ -364,7 +364,7 @@ VLSH/
 ├── launch.py / .start.*  多平台启动入口
 ├── tests/              49 个自测套件
 ├── tools/              开发工具（推送、打包、清理、迁移）
-├── assets/             图标
+├── assets/             图标、品牌矢量素材、本地字体
 ├── vendor/             第三方库（KaTeX、highlight.js、Mermaid）
 ├── data/               SQLite 数据库 + OAuth 配置（git 忽略）
 ├── uploads/            用户上传的媒体（git 忽略）
@@ -539,7 +539,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `uploads/` | 否 | 用户上传的图片/视频/附件 |
 | `VLSH/../ai_config.json` | 否 | AI Key（在项目上一级，永不提交） |
 | `admins.json` | 否 | 管理员名单 |
-| `assets/` | 是 | 图标（favicon、PWA 图标等） |
+| `assets/` | 是 | 图标（favicon、PWA 图标）、品牌矢量素材（`brand/`）、本地字体与许可（`fonts/`） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
 | `tests/` | 是 | 49 个自测套件（共 10,498 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
@@ -603,6 +603,16 @@ python tools/cleanup_test_data.py --apply   # 清理测试账号（默认 dry-ru
 ---
 
 ## 致谢
+
+### 品牌
+
+VLSH 的视觉识别——带四角星芒的 V 字母徽标、**VLSH** 字标、横版组合标识，
+以及「夜墨紫」配色——是由 **AxpStudios** 为 VLSH 原创设计的品牌资产。
+矢量源文件位于 `assets/brand/`，favicon、PWA 图标与 Apple 触控图标均由同一徽标生成。
+
+顶栏字体使用 **Outfit** 与 **Manrope**（SIL Open Font License 1.1），
+已子集化到拉丁字符并随 `assets/fonts/` 本地自托管，许可文本一并附上，
+运行时不请求任何字体 CDN。
 
 ### 液态玻璃 / Liquid Glass
 
