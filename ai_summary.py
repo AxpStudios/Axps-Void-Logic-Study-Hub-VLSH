@@ -190,6 +190,13 @@ TOOL_RATE_MAX = {
     "compare": 8,
     "polish": 8,
     "ask": 8,
+    # 新功能
+    "profile": 6,
+    "paper": 6,
+    "code_error": 10,
+    "tags": 10,
+    "feedback": 8,
+    "roadmap": 6,
 }
 TOOL_RATE_DEFAULT = 6
 

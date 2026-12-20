@@ -424,6 +424,58 @@ CREATE TABLE IF NOT EXISTS sponsor_claims (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_claim_trade_no
     ON sponsor_claims(trade_no)
     WHERE trade_no != '' AND status != 'rejected';
+
+-- AI 学习画像：每天/每周一份，按 uid+period 存（period: day:YYYY-MM-DD / week:YYYY-MM-DD）
+CREATE TABLE IF NOT EXISTS user_ai_profile (
+    uid       TEXT NOT NULL,
+    period    TEXT NOT NULL,
+    data      TEXT NOT NULL DEFAULT '{}',
+    createdAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, period)
+);
+
+-- AI 智能组卷：一份卷子一行，题目以 JSON 存（题目 id / 题干 / 选项 / 答案 / 解析）
+CREATE TABLE IF NOT EXISTS quiz_papers (
+    id        TEXT PRIMARY KEY,
+    uid       TEXT NOT NULL,
+    topic     TEXT NOT NULL DEFAULT '',
+    title     TEXT NOT NULL DEFAULT '',
+    questions TEXT NOT NULL DEFAULT '[]',
+    answers   TEXT NOT NULL DEFAULT '',
+    score     INTEGER NOT NULL DEFAULT -1,
+    doneAt    INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_quiz_papers_uid ON quiz_papers(uid, createdAt DESC);
+
+-- 帖子知识点（供图谱 / RAG / 推荐复用）
+CREATE TABLE IF NOT EXISTS post_concepts (
+    postId    TEXT NOT NULL,
+    concept   TEXT NOT NULL,
+    createdAt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (postId, concept)
+);
+CREATE INDEX IF NOT EXISTS idx_post_concepts_concept ON post_concepts(concept);
+
+-- AI 作文 / 答案批改：按 content hash 缓存
+CREATE TABLE IF NOT EXISTS ai_feedback (
+    uid        TEXT NOT NULL,
+    hash       TEXT NOT NULL,
+    data       TEXT NOT NULL DEFAULT '{}',
+    createdAt  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, hash)
+);
+
+-- AI 学习路线图：一份路线图一行，进度存 done（JSON 数组的步骤下标）
+CREATE TABLE IF NOT EXISTS study_roadmaps (
+    id        TEXT PRIMARY KEY,
+    uid       TEXT NOT NULL,
+    goal      TEXT NOT NULL DEFAULT '',
+    weeks     TEXT NOT NULL DEFAULT '[]',
+    done      TEXT NOT NULL DEFAULT '[]',
+    createdAt INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_study_roadmaps_uid ON study_roadmaps(uid, createdAt DESC);
 """
 
 
@@ -2957,6 +3009,128 @@ def weekly_report(uid):
     }
 
 
+# ================================================================ AI 学习画像
+#
+# 画像数据全部在本地用 SQL 算好（不把原始流水喂给模型）。
+# AI 只在「解读 + 下一步建议」时调用，结果缓存进 user_ai_profile 表。
+def profile_stats(uid):
+    """本地统计：薄弱知识点、遗忘曲线、活跃时段、常错题型。
+
+    只读聚合数据，返回 dict（全是纯 Python 值，可直接 json 化）。
+    """
+    init()
+    if not uid:
+        return {}
+    import datetime as _dt
+    now = int(time.time() * 1000)
+    conn = _connect()
+    out = {}
+
+    # ---- 1. 错题本/闪卡：待复习、卡壳（lapses>0）、按题库分组的薄弱项
+    rows = conn.execute(
+        "SELECT kind, COUNT(*) n, SUM(CASE WHEN quality < 3 THEN 1 ELSE 0 END) wrong "
+        "FROM review_logs WHERE uid=? GROUP BY kind", (uid,)).fetchall()
+    by_kind = {r["kind"]: r for r in rows}
+    out["review_by_kind"] = {k: {"n": int(v["n"] or 0),
+                                 "wrong": int(v["wrong"] or 0)}
+                             for k, v in by_kind.items()}
+    due = conn.execute(
+        "SELECT COUNT(*) n FROM flashcards WHERE uid=? AND next_review_at<=?",
+        (uid, now)).fetchone()
+    out["flash_due"] = int(due["n"] or 0)
+    weak_cards = conn.execute(
+        "SELECT question, lapses, reps FROM flashcards WHERE uid=? "
+        "AND (lapses > 0 OR reps = 0) ORDER BY lapses DESC, reps ASC LIMIT 5",
+        (uid,)).fetchall()
+    out["weak_cards"] = [
+        {"q": (r["question"] or "")[:60], "lapses": int(r["lapses"] or 0),
+         "reps": int(r["reps"] or 0)} for r in weak_cards]
+
+    # ---- 2. 每日一题：正确率、最近错的知识点
+    row = conn.execute(
+        "SELECT COUNT(*) n, COALESCE(SUM(correct),0) ok FROM daily_answers WHERE uid=?",
+        (uid,)).fetchone()
+    out["daily"] = {"answered": int(row["n"] or 0), "correct": int(row["ok"] or 0)}
+    wrong_daily = conn.execute(
+        "SELECT a.date, c.body, c.title FROM daily_answers a "
+        "JOIN daily_challenges c ON c.date = a.date "
+        "WHERE a.uid=? AND a.correct=0 ORDER BY a.date DESC LIMIT 3",
+        (uid,)).fetchall()
+    out["wrong_daily"] = [
+        {"date": r["date"], "title": (r["title"] or "")[:40],
+         "q": (r["body"] or "")[:60]} for r in wrong_daily]
+
+    # ---- 3. 活跃时段：按小时分组 review_logs / focus_sessions / daily_answers
+    hour_rows = conn.execute(
+        "SELECT CAST(strftime('%H', createdAt/1000, 'unixepoch', 'localtime') AS INTEGER) h, "
+        "COUNT(*) n FROM review_logs WHERE uid=? GROUP BY h", (uid,)).fetchall()
+    hours = [0] * 24
+    for r in hour_rows:
+        h = int(r["h"] or 0)
+        if 0 <= h < 24:
+            hours[h] += int(r["n"] or 0)
+    out["active_hours"] = hours
+    out["peak_hour"] = hours.index(max(hours)) if any(hours) else -1
+
+    # ---- 4. 常错题型：按 flashcard.interval==0 / lapses 高 / review_logs wrong 来看
+    wrong = conn.execute(
+        "SELECT kind, COUNT(*) n FROM review_logs WHERE uid=? AND quality < 3 "
+        "GROUP BY kind ORDER BY n DESC LIMIT 5", (uid,)).fetchall()
+    out["wrong_kinds"] = [(r["kind"], int(r["n"] or 0)) for r in wrong]
+
+    # ---- 5. 番茄钟 / 积分 / AI 使用（聚合）
+    focus = conn.execute(
+        "SELECT COALESCE(SUM(minutes),0) m, COUNT(*) n FROM focus_sessions WHERE uid=?",
+        (uid,)).fetchone()
+    out["focus"] = {"minutes": int(focus["m"] or 0), "sessions": int(focus["n"] or 0)}
+    pts = conn.execute(
+        "SELECT COALESCE(SUM(delta),0) d FROM points_ledger WHERE uid=?",
+        (uid,)).fetchone()
+    out["points"] = int(pts["d"] or 0)
+    ai = conn.execute(
+        "SELECT COALESCE(SUM(calls),0) c, COALESCE(SUM(prompt_tokens+completion_tokens),0) t "
+        "FROM ai_usage WHERE uid=?", (uid,)).fetchone()
+    out["ai"] = {"calls": int(ai["c"] or 0), "tokens": int(ai["t"] or 0)}
+
+    # ---- 6. 最近 7 天学习活跃（按天）
+    today = _dt.date.today()
+    days = []
+    for i in range(6, -1, -1):
+        d = (today - _dt.timedelta(days=i)).isoformat()
+        n = conn.execute(
+            "SELECT COUNT(*) FROM review_logs WHERE uid=? AND "
+            "date(createdAt/1000,'unixepoch','localtime')=?", (uid, d)).fetchone()[0]
+        days.append({"day": d, "n": int(n or 0)})
+    out["last7"] = days
+
+    return out
+
+
+def user_profile_get(uid, period):
+    init()
+    try:
+        row = _connect().execute(
+            "SELECT data, createdAt FROM user_ai_profile WHERE uid=? AND period=?",
+            (uid, period)).fetchone()
+        if not row:
+            return None
+        return {"data": json.loads(row["data"] or "{}"),
+                "at": row["createdAt"]}
+    except Exception:
+        return None
+
+
+def user_profile_put(uid, period, data):
+    init()
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO user_ai_profile (uid, period, data, createdAt) "
+            "VALUES (?,?,?,?) ON CONFLICT(uid, period) DO UPDATE SET "
+            "data=excluded.data, createdAt=excluded.createdAt",
+            (uid, period, json.dumps(data, ensure_ascii=False),
+             int(time.time() * 1000)))
+
+
 # ================================================================ 签到
 CHECKIN_BASE = 5        # 每天基础分
 CHECKIN_STREAK_BONUS = 2   # 连签每天多给的分，最多给到 5 天
@@ -4339,3 +4513,230 @@ def site_insights(days=30):
         " GROUP BY uid ORDER BY n DESC LIMIT 8")
 
     return out
+
+
+# ================================================================ 智能组卷
+def quiz_paper_add(uid, topic, title, questions):
+    """存一份卷子。返回 (ok, paper 或错误)。"""
+    if not uid:
+        return False, "缺少用户"
+    qs = questions or []
+    if not qs:
+        return False, "卷子没有题目"
+    now = int(time.time() * 1000)
+    pid = "p_" + secrets.token_hex(8)
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO quiz_papers (id, uid, topic, title, questions, createdAt) "
+            "VALUES (?,?,?,?,?,?)",
+            (pid, uid, (topic or "")[:100], (title or "")[:120],
+             json.dumps(qs, ensure_ascii=False), now))
+    return True, {"id": pid, "topic": topic, "title": title,
+                  "questions": qs, "createdAt": now}
+
+
+def quiz_paper_get(uid, pid):
+    """取一份卷子（含答案解析）。"""
+    try:
+        row = _connect().execute(
+            "SELECT * FROM quiz_papers WHERE id=? AND uid=?", (pid, uid)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["questions"] = json.loads(d.get("questions") or "[]")
+        d["answers"] = json.loads(d.get("answers") or "[]") if d.get("answers") else []
+        return d
+    except Exception:
+        return None
+
+
+def quiz_paper_list(uid, limit=20):
+    try:
+        rows = _connect().execute(
+            "SELECT * FROM quiz_papers WHERE uid=? ORDER BY createdAt DESC LIMIT ?",
+            (uid, int(limit))).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["questions"] = json.loads(d.get("questions") or "[]")
+            d["answers"] = json.loads(d.get("answers") or "[]") if d.get("answers") else []
+            out.append(d)
+        return out
+    except Exception:
+        return []
+
+
+def quiz_paper_submit(uid, pid, answers):
+    """批改卷子：answers 是用户选的下标数组。返回 (ok, 结果)。"""
+    p = quiz_paper_get(uid, pid)
+    if not p:
+        return False, "卷子不存在"
+    if p.get("score") is not None and int(p.get("score", -1)) >= 0:
+        return False, "这份卷子已经提交过了"
+    qs = p.get("questions") or []
+    ans = answers if isinstance(answers, list) else []
+    right = 0
+    wrong_idx = []
+    for i, q in enumerate(qs):
+        try:
+            got = int(ans[i]) if i < len(ans) else -1
+        except (TypeError, ValueError):
+            got = -1
+        if got == int(q.get("answer", 0)):
+            right += 1
+        else:
+            wrong_idx.append(i)
+    total = len(qs)
+    score = int(round(100.0 * right / total)) if total else 0
+    now = int(time.time() * 1000)
+    with _write_lock:
+        _connect().execute(
+            "UPDATE quiz_papers SET answers=?, score=?, doneAt=? WHERE id=? AND uid=?",
+            (json.dumps(ans), score, now, pid, uid))
+    # 错题自动进 flashcards
+    added = 0
+    for i in wrong_idx:
+        q = qs[i]
+        try:
+            ok2, _ = flash_add(uid, q.get("question", ""),
+                               "正确答案：" + str(q.get("options", [""])[q.get("answer", 0)])
+                               if isinstance(q.get("options"), list) and q.get("options") else "")
+            if ok2:
+                added += 1
+        except Exception:
+            pass
+    return True, {"score": score, "right": right, "total": total,
+                  "wrong": wrong_idx, "flashcards_added": added}
+
+
+# ================================================================ 帖子知识点
+def post_concepts_set(post_id, concepts):
+    """替换一篇帖子的知识点。"""
+    init()
+    cs = [str(c).strip()[:60] for c in (concepts or []) if str(c).strip()][:10]
+    now = int(time.time() * 1000)
+    with _write_lock:
+        conn = _connect()
+        conn.execute("DELETE FROM post_concepts WHERE postId=?", (post_id,))
+        for c in cs:
+            conn.execute(
+                "INSERT OR IGNORE INTO post_concepts (postId, concept, createdAt) "
+                "VALUES (?,?,?)", (post_id, c, now))
+
+
+def post_concepts_get(post_id):
+    try:
+        rows = _connect().execute(
+            "SELECT concept FROM post_concepts WHERE postId=? ORDER BY concept",
+            (post_id,)).fetchall()
+        return [r["concept"] for r in rows]
+    except Exception:
+        return []
+
+
+def post_concepts_search(concept, limit=10):
+    """按知识点找帖子（供推荐 / 图谱复用）。"""
+    try:
+        rows = _connect().execute(
+            "SELECT DISTINCT postId FROM post_concepts WHERE concept=? LIMIT ?",
+            (concept, int(limit))).fetchall()
+        return [r["postId"] for r in rows]
+    except Exception:
+        return []
+
+
+# ================================================================ 作文批改
+def feedback_get(uid, h):
+    try:
+        row = _connect().execute(
+            "SELECT data, createdAt FROM ai_feedback WHERE uid=? AND hash=?",
+            (uid, h)).fetchone()
+        if not row:
+            return None
+        return {"data": json.loads(row["data"] or "{}"), "at": row["createdAt"]}
+    except Exception:
+        return None
+
+
+def feedback_put(uid, h, data):
+    init()
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO ai_feedback (uid, hash, data, createdAt) VALUES (?,?,?,?) "
+            "ON CONFLICT(uid, hash) DO UPDATE SET data=excluded.data, "
+            "createdAt=excluded.createdAt",
+            (uid, h, json.dumps(data, ensure_ascii=False),
+             int(time.time() * 1000)))
+
+
+# ================================================================ 学习路线图
+def roadmap_add(uid, goal, weeks):
+    now = int(time.time() * 1000)
+    rid = "r_" + secrets.token_hex(8)
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO study_roadmaps (id, uid, goal, weeks, createdAt) "
+            "VALUES (?,?,?,?,?)",
+            (rid, uid, (goal or "")[:200],
+             json.dumps(weeks or [], ensure_ascii=False), now))
+    return {"id": rid, "goal": goal, "weeks": weeks or [], "done": [],
+            "createdAt": now}
+
+
+def roadmap_get(uid, rid):
+    try:
+        row = _connect().execute(
+            "SELECT * FROM study_roadmaps WHERE id=? AND uid=?", (rid, uid)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["weeks"] = json.loads(d.get("weeks") or "[]")
+        d["done"] = json.loads(d.get("done") or "[]")
+        return d
+    except Exception:
+        return None
+
+
+def roadmap_list(uid, limit=20):
+    try:
+        rows = _connect().execute(
+            "SELECT * FROM study_roadmaps WHERE uid=? ORDER BY createdAt DESC LIMIT ?",
+            (uid, int(limit))).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["weeks"] = json.loads(d.get("weeks") or "[]")
+            d["done"] = json.loads(d.get("done") or "[]")
+            out.append(d)
+        return out
+    except Exception:
+        return []
+
+
+def roadmap_toggle(uid, rid, step):
+    """打勾/取消一步。step 是 "weekIndex-taskIndex" 字符串。"""
+    r = roadmap_get(uid, rid)
+    if not r:
+        return False, "路线图不存在"
+    try:
+        step = int(step)
+    except (TypeError, ValueError):
+        return False, "步骤下标不对"
+    done = list(r.get("done") or [])
+    if step in done:
+        done.remove(step)
+    else:
+        done.append(step)
+    done.sort()
+    with _write_lock:
+        _connect().execute(
+            "UPDATE study_roadmaps SET done=? WHERE id=? AND uid=?",
+            (json.dumps(done), rid, uid))
+    return True, {"done": done}
+
+
+def roadmap_delete(uid, rid):
+    with _write_lock:
+        _connect().execute(
+            "DELETE FROM study_roadmaps WHERE id=? AND uid=?", (rid, uid))
+    return True, None

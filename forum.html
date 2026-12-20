@@ -198,6 +198,20 @@
           </div>
         </div>
 
+        <!-- 今日推荐（AI 学习画像） -->
+        <div class="daily-banner rec-banner" id="todayRec" hidden>
+          <div class="daily-head">
+            <span class="daily-tag">今日推荐</span>
+            <b id="recSummary"></b>
+            <div style="flex:1"></div>
+            <button class="btn btn-sm btn-ghost" id="recClose">收起</button>
+          </div>
+          <div class="daily-body" id="recBody">
+            <div id="recList"></div>
+            <div id="recAiNext" class="rec-next"></div>
+          </div>
+        </div>
+
         <div class="toolbar">
           <div class="searchwrap">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
@@ -555,6 +569,9 @@
         <button data-t="compare">概念对比</button>
         <button data-t="polish">写作润色</button>
         <button data-t="rag">问论坛</button>
+        <button data-t="feedback">作文批改</button>
+        <button data-t="paper">智能组卷</button>
+        <button data-t="roadmap">学习路线图</button>
       </div>
 
       <!-- 学习计划 -->
@@ -710,6 +727,52 @@
         </div>
         <button class="btn btn-ai365" id="btnDict" style="width:100%">查一下</button>
         <div class="ai365-out" id="dictOut"></div>
+      </div>
+
+      <!-- AI 作文批改 -->
+      <div class="ai365-pane" data-pane="feedback">
+        <div class="field">
+          <label>作文题目 / 要求（可选）</label>
+          <input id="fbTitle" type="text" maxlength="100" placeholder="例如：我的暑假">
+        </div>
+        <div class="field">
+          <label>要批改的文字（20 字以上）</label>
+          <textarea id="fbText" placeholder="粘贴你的作文或答案" maxlength="8000" style="min-height:120px"></textarea>
+        </div>
+        <button class="btn btn-ai365" id="btnFeedback" style="width:100%">开始批改</button>
+        <div class="ai365-out" id="feedbackOut"></div>
+      </div>
+
+      <!-- AI 智能组卷 -->
+      <div class="ai365-pane" data-pane="paper">
+        <div class="field">
+          <label>知识点 / 主题</label>
+          <input id="paperTopic" type="text" maxlength="80" placeholder="例如：一元一次方程">
+        </div>
+        <div class="field">
+          <label>题量</label>
+          <select id="paperCount">
+            <option value="5">5 题</option>
+            <option value="8">8 题</option>
+            <option value="10">10 题</option>
+          </select>
+        </div>
+        <button class="btn btn-ai365" id="btnPaperGen" style="width:100%">生成小卷</button>
+        <div class="ai365-out" id="paperOut"></div>
+      </div>
+
+      <!-- AI 学习路线图 -->
+      <div class="ai365-pane" data-pane="roadmap">
+        <div class="field">
+          <label>你的学习目标</label>
+          <input id="rmGoal" type="text" maxlength="200" placeholder="例如：30 天 Python 爬虫">
+        </div>
+        <div class="field">
+          <label>总时长（天）</label>
+          <input id="rmDays" type="number" min="7" max="120" value="30">
+        </div>
+        <button class="btn btn-ai365" id="btnRoadmapGen" style="width:100%">生成路线图</button>
+        <div class="ai365-out" id="roadmapOut"></div>
       </div>
     </div>
   </section>
@@ -1309,6 +1372,17 @@ vague | adj. 模糊的"></textarea>
       </div>
       <div class="bm-list" id="bmList"></div>
       <div id="bmPager" style="display:flex;gap:8px;justify-content:center;margin-top:14px"></div>
+    </div>
+
+    <!-- AI 学习画像 -->
+    <div class="glass panel" style="margin-top:16px;padding:16px" id="aiProfileCard">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <b style="font-size:15px">AI 学习画像</b>
+        <span class="hintline" id="aiProfileHint" style="font-size:12px;color:var(--ink-faint)"></span>
+        <div style="flex:1"></div>
+        <button class="btn btn-sm btn-ghost" id="btnAiProfileRefresh">刷新</button>
+      </div>
+      <div id="aiProfileBody"><div class="empty">正在加载…</div></div>
     </div>
 
     <!-- 本周学习报告 -->
@@ -2591,6 +2665,13 @@ vague | adj. 模糊的"></textarea>
   function buildSandboxDoc(code, lang) {
     // js 类型的代码块：包一层最小 HTML，输出用 console 映射到页面上
     if (lang === 'js' || lang === 'javascript') {
+      // 错误上报：iframe 是 opaque origin，不能读它的 DOM；
+      // 只能在它内部用 parent.postMessage 把错误发出来。
+      var errHook = function (payload) {
+        return 'try{var __err=[];window.__sandboxErr=function(s){__err.push(s);' +
+          'try{parent.postMessage({__codeErr:s},"*")}catch(e){}};' +
+          payload + '}catch(e){}';
+      };
       return '<!doctype html><meta charset="utf-8">' +
         '<style>body{font:14px/1.7 system-ui,-apple-system,sans-serif;' +
         'padding:12px;margin:0;color:#1c2433;background:#fff}' +
@@ -2604,17 +2685,21 @@ vague | adj. 模糊的"></textarea>
         'function fmt(a){return Array.prototype.map.call(a,function(v){' +
         'try{return typeof v==="string"?v:JSON.stringify(v,null,1)}catch(e){return String(v)}' +
         '}).join(" ")}' +
+        'function report(s){try{parent.postMessage({__codeErr:s},"*")}catch(e){}}' +
         'function push(cls,txt){buf.push("<pre>"+String(txt)' +
         '.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</pre>");render()}' +
         'console.log=function(){push("log",fmt(arguments))};' +
-        'console.error=function(){push("err","[error] "+fmt(arguments))};' +
+        'console.error=function(){var s=fmt(arguments);push("err","[error] "+s);report("[error] "+s)};' +
         'console.warn=function(){push("warn","[warn] "+fmt(arguments))};' +
-        'window.onerror=function(m){push("err","[异常] "+m)};' +
-        'try{' + code + '}catch(e){push("err","[异常] "+(e&&e.message||e))}' +
+        'window.onerror=function(m){var s="[异常] "+m;push("err",s);report(s)};' +
+        'try{' + code + '}catch(e){var s="[异常] "+(e&&e.message||e);push("err",s);report(s)}' +
         '})();<' + '/script>';
     }
-    // html：原样给
-    return code;
+    // html：原样给；也捕获报错
+    return code.replace(/<script([^>]*)>/gi, function (m, attrs) {
+      return '<script' + attrs + '>window.addEventListener("error",function(e){' +
+        'try{parent.postMessage({__codeErr:"[error] "+(e.message||"")},"*")}catch(_){}});';
+    });
   }
 
   function toggleRun(box, code, lang, btn) {
@@ -2646,6 +2731,27 @@ vague | adj. 模糊的"></textarea>
     iframe.setAttribute('title', '代码运行预览');
     iframe.srcdoc = buildSandboxDoc(code, lang);
 
+    // 捕获沙盒里发出来的错误（opaque origin → e.origin 是 "null"）
+    var lastErr = '';
+    window.addEventListener('message', function (ev) {
+      if (ev.source !== iframe.contentWindow) return;
+      var d = ev.data || {};
+      if (!d || !d.__codeErr) return;
+      lastErr = String(d.__codeErr).slice(0, 500);
+      var eb = bar.querySelector('.md-run-ai');
+      if (!eb) {
+        eb = document.createElement('button');
+        eb.type = 'button';
+        eb.className = 'md-run-ai btn btn-sm';
+        eb.textContent = '🤖 AI 解释报错';
+        bar.insertBefore(eb, bar.querySelector('.md-run-close'));
+        eb.onclick = function () {
+          askCodeError(box, code, lang, lastErr, eb);
+        };
+      }
+      eb.hidden = false;
+    });
+
     bar.querySelector('.md-run-close').onclick = () => {
       wrap.remove();
       btn.textContent = '▶ 运行';
@@ -2657,6 +2763,36 @@ vague | adj. 模糊的"></textarea>
     box.appendChild(wrap);
     // 滚到可见位置
     try { wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+  }
+
+  // 把沙盒里的错误 + 代码发给 GLM 解释
+  async function askCodeError(box, code, lang, errText, btn) {
+    var wrap = box.querySelector('.md-run-frame');
+    if (!wrap) return;
+    var out = wrap.querySelector('.md-run-err-explain');
+    if (!out) {
+      out = document.createElement('div');
+      out.className = 'md-run-err-explain';
+      wrap.appendChild(out);
+    }
+    if (!state.me) { out.textContent = '请先登录后再用 AI 解释报错'; return; }
+    if (btn) btn.disabled = true;
+    out.textContent = 'AI 正在分析报错…';
+    try {
+      var r = await api('/api/ai/code-error', { method: 'POST',
+        body: { code: code, error: errText, lang: lang || 'js' } });
+      if (!r.ok) { out.textContent = r.error || '解释失败'; return; }
+      out.innerHTML =
+        '<div class="ce-item"><b>可能原因</b><p>' + escHtml(r.cause || '') + '</p></div>' +
+        '<div class="ce-item"><b>修复建议</b><p>' + escHtml(r.fix || '') + '</p></div>' +
+        (r.code ? '<div class="ce-item"><b>修改后的代码</b><pre class="ce-code">' +
+          escHtml(r.code) + '</pre></div>' : '') +
+        (r.cached ? '<div class="hintline">（来自缓存）</div>' : '');
+    } catch (e) {
+      out.textContent = '解释失败';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   // 把一段 LaTeX 渲染成 HTML。KaTeX 还没加载好时返回原文占位。
@@ -4756,6 +4892,9 @@ vague | adj. 模糊的"></textarea>
     { id: 'rag',    ico: '📚', ttl: '问论坛',    dsc: '搜论坛里的历史帖子再回答' },
     { id: 'code',   ico: '💻', ttl: '结对编程',  dsc: '补全、审查、解释代码' },
     { id: 'daily',  ico: '🧩', ttl: '每日一题',  dsc: '每天一道题，答对 +10 积分' },
+    { id: 'feedback', ico: '📝', ttl: 'AI 作文批改', dsc: '结构、论据、语言、改进版' },
+    { id: 'paper',  ico: '📋', ttl: '智能组卷',  dsc: '按知识点抽题，5-10 题小卷' },
+    { id: 'roadmap', ico: '🗺️', ttl: '学习路线图', dsc: '4 周路线 + 每周任务 + 打勾进度' },
   ];
 
   function aiProRenderGrid() {
@@ -5168,6 +5307,127 @@ vague | adj. 模糊的"></textarea>
     } finally {
       btn.disabled = false;
     }
+  }
+
+  // ---- AI 作文批改
+  async function a365Feedback() {
+    const out = $('feedbackOut');
+    const text = ($('fbText').value || '').trim();
+    const title = ($('fbTitle').value || '').trim();
+    if (text.length < 20) { toast('文字太短了（至少 20 字）', true); $('fbText').focus(); return; }
+    const btn = $('btnFeedback');
+    btn.disabled = true;
+    out.innerHTML = a365Loading('AI 正在批改…');
+    try {
+      const r = await api('/api/ai/feedback', { method: 'POST', body: { text, title } });
+      if (!r.ok) { out.innerHTML = a365Err(r.error); return; }
+      out.innerHTML =
+        '<div class="fb-item"><b>结构</b><p>' + esc(r.structure || '') + '</p></div>' +
+        '<div class="fb-item"><b>论据</b><p>' + esc(r.evidence || '') + '</p></div>' +
+        '<div class="fb-item"><b>语言</b><p>' + esc(r.language || '') + '</p></div>' +
+        '<div class="fb-item"><b>改进版</b><p class="fb-improved">' + esc(r.improved || '') + '</p></div>' +
+        (r.cached ? '<div class="hintline">（来自缓存）</div>' : '');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---- AI 智能组卷
+  async function a365Paper() {
+    const out = $('paperOut');
+    const topic = ($('paperTopic').value || '').trim();
+    if (!topic) { toast('先填知识点', true); $('paperTopic').focus(); return; }
+    const count = Number($('paperCount').value || 5);
+    const btn = $('btnPaperGen');
+    btn.disabled = true;
+    out.innerHTML = a365Loading('AI 正在组卷…');
+    try {
+      const r = await api('/api/quiz/generate', { method: 'POST', body: { topic, count } });
+      if (!r.ok) { out.innerHTML = a365Err(r.error); return; }
+      const qs = r.questions || [];
+      if (!qs.length) { out.innerHTML = a365Err('没生成出题目'); return; }
+      window._paperQs = qs;
+      out.innerHTML = '<div class="paper-title">' + esc(topic) + ' · ' + qs.length + ' 题</div>' +
+        qs.map(function (q, i) {
+          const opts = (q.options || []).map(function (o, j) {
+            return '<button class="paper-opt" data-q="' + i + '" data-o="' + j + '">' +
+              String.fromCharCode(65 + j) + '. ' + esc(o) + '</button>';
+          }).join('');
+          return '<div class="paper-q" data-q="' + i + '">' +
+            '<div class="paper-stem">' + (i + 1) + '. ' + esc(q.question || '') + '</div>' +
+            '<div class="paper-opts">' + opts + '</div></div>';
+        }).join('') +
+        '<button class="btn btn-ai365" id="btnPaperSubmit" style="width:100%;margin-top:10px">提交答卷</button>' +
+        '<div id="paperResult"></div>';
+      out.querySelectorAll('.paper-opt').forEach(function (b) {
+        b.onclick = function () {
+          const qi = b.dataset.q;
+          out.querySelectorAll('.paper-opt[data-q="' + qi + '"]').forEach(function (x) {
+            x.classList.remove('on');
+          });
+          b.classList.add('on');
+        };
+      });
+      $('btnPaperSubmit').onclick = async function () {
+        const answers = qs.map(function (q, i) {
+          const picked = out.querySelector('.paper-opt[data-q="' + i + '"].on');
+          return picked ? Number(picked.dataset.o) : -1;
+        });
+        const sr = await api('/api/quiz/save', { method: 'POST',
+          body: { topic: topic, title: topic + ' 小卷', questions: qs } });
+        if (!sr.ok) { toast(sr.error || '保存失败', true); return; }
+        const pid = (sr.paper || {}).id;
+        const br = await api('/api/quiz/submit', { method: 'POST',
+          body: { id: pid, answers: answers } });
+        if (!br.ok) { toast(br.error || '提交失败', true); return; }
+        $('paperResult').innerHTML = '<div class="paper-result">得分 ' + br.score +
+          ' / 100　答对 ' + br.right + '/' + br.total +
+          (br.flashcards_added ? '　错题已加入错题本 ' + br.flashcards_added + ' 张' : '') + '</div>';
+      };
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---- AI 学习路线图
+  async function a365Roadmap() {
+    const out = $('roadmapOut');
+    const goal = ($('rmGoal').value || '').trim();
+    const days = Number($('rmDays').value || 30);
+    if (!goal) { toast('先填学习目标', true); $('rmGoal').focus(); return; }
+    const btn = $('btnRoadmapGen');
+    btn.disabled = true;
+    out.innerHTML = a365Loading('AI 正在规划路线…');
+    try {
+      const r = await api('/api/roadmaps', { method: 'POST', body: { goal, days } });
+      if (!r.ok) { out.innerHTML = a365Err(r.error); return; }
+      const rm = r.roadmap || {};
+      renderRoadmap(out, rm);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderRoadmap(out, rm) {
+    const weeks = rm.weeks || [];
+    out.innerHTML = '<div class="rm-goal">' + esc(rm.goal || '') + '</div>' +
+      weeks.map(function (wk, wi) {
+        return '<div class="rm-week"><b>第 ' + (wk.week || wi + 1) + ' 周 · ' +
+          esc(wk.theme || '') + '</b>' + (wk.tasks || []).map(function (t, ti) {
+            const step = wi * 10 + ti;
+            const done = (rm.done || []).indexOf(step) >= 0;
+            return '<label class="rm-task' + (done ? ' done' : '') + '">' +
+              '<input type="checkbox" data-rm="' + rm.id + '" data-step="' + step + '"' +
+              (done ? ' checked' : '') + '>' + esc(t) + '</label>';
+          }).join('') + '</div>';
+      }).join('');
+    out.querySelectorAll('input[data-rm]').forEach(function (cb) {
+      cb.onchange = async function () {
+        const res = await api('/api/roadmaps/toggle', { method: 'POST',
+          body: { id: cb.dataset.rm, step: Number(cb.dataset.step) } });
+        if (res.ok) cb.closest('.rm-task').classList.toggle('done', cb.checked);
+      };
+    });
   }
 
   // ---------------------------------------------------------------- 附件
@@ -6058,6 +6318,7 @@ vague | adj. 模糊的"></textarea>
     refreshFlashUI();
     refreshBadgeUI();
     loadWeekly();
+    loadAiProfile();
     // GitHub 卡片（没绑定就显示绑定表单）
     if (!ghState.loaded) { ghState.loaded = true; loadGithub(); }
   }
@@ -6083,6 +6344,43 @@ vague | adj. 模糊的"></textarea>
       }).join('');
       const sum = $('weeklySummary');
       if (sum) sum.textContent = r.summary || '';
+    } catch (e) {
+      box.textContent = '加载失败';
+    }
+  }
+
+  // AI 学习画像（个人中心）
+  async function loadAiProfile() {
+    const box = $('aiProfileBody');
+    if (!box) return;
+    try {
+      const r = await api('/api/me/ai-profile');
+      if (!r || !r.ok) { box.textContent = (r && r.error) || '加载失败'; return; }
+      const ai = r.ai || {};
+      const st = r.stats || {};
+      const hint = $('aiProfileHint');
+      if (hint) hint.textContent = ai.summary ? '' : '本地统计已算好，点「刷新」让 AI 解读';
+      let html = '';
+      if (ai.summary) {
+        html += '<div class="rec-next-title">AI 解读</div><div class="ai-profile-sum">' + escHtml(ai.summary) + '</div>';
+        if (ai.next && ai.next.length) {
+          html += '<div class="rec-next-title">下一步建议</div>' +
+            ai.next.map(function (x) { return '<div class="rec-next-item">· ' + escHtml(x) + '</div>'; }).join('');
+        }
+      }
+      html += '<div class="weekly-grid" style="margin-top:10px">' +
+        '<div class="weekly-item"><b>' + (st.flash_due || 0) + '</b><span>待复习</span></div>' +
+        '<div class="weekly-item"><b>' + ((st.daily && st.daily.correct) || 0) + '/' + ((st.daily && st.daily.answered) || 0) + '</b><span>每日一题</span></div>' +
+        '<div class="weekly-item"><b>' + ((st.focus && st.focus.minutes) || 0) + '</b><span>专注分钟</span></div>' +
+        '<div class="weekly-item"><b>' + (st.points || 0) + '</b><span>积分</span></div>' +
+        '</div>';
+      if (st.weak_cards && st.weak_cards.length) {
+        html += '<div class="rec-next-title" style="margin-top:10px">薄弱卡片</div>' +
+          st.weak_cards.map(function (w) {
+            return '<div class="rec-next-item">· ' + escHtml(w.q || '') + '（lapses ' + (w.lapses || 0) + '）</div>';
+          }).join('');
+      }
+      box.innerHTML = html;
     } catch (e) {
       box.textContent = '加载失败';
     }
@@ -6751,6 +7049,7 @@ vague | adj. 模糊的"></textarea>
     decorateGlass($('postDetail'));
     bindImageZoom($('postDetail'));
     bindMarkdown($('postDetail'));   // 代码块的复制按钮
+    loadPostConcepts(id);
     katexReady();                    // 公式（如果 KaTeX 已就绪）
     refreshAiCard();
     resetAiTools();      // 换帖子了，上次的工具结果作废
@@ -6767,7 +7066,8 @@ vague | adj. 模糊的"></textarea>
       (p.locked ? '<span class="lock">🔒 已锁定</span>' : '') +
       '<span class="author-mini"><span class="a">' + esc(initials(p.name)) + '</span>' + esc(p.name) + '</span>' +
       '<span class="dot"></span><span>' + timeAgo(p.createdAt) + '</span>' +
-      (tags ? '<span class="dot"></span>' + tags : '') + '</div>' +
+      (tags ? '<span class="dot"></span>' + tags : '') +
+      '<span id="postConcepts"></span></div>' +
       // 标题发光：用积分兑换的特效，到期自动失效
       '<h1 class="' + (Number(p.glowUntil || 0) * 1000 > Date.now() ? 'title-glow' : '') +
         '">' +
@@ -6846,6 +7146,32 @@ vague | adj. 模糊的"></textarea>
       $('btnPin').onclick = () => toggleFlag('pinned', !p.pinned);
       $('btnLock').onclick = () => toggleFlag('locked', !p.locked);
     }
+  }
+
+  // 加载帖子知识点：先读已有，没有就调 AI 自动抽标签+知识点（只生成一次）
+  async function loadPostConcepts(pid) {
+    const box = $('postConcepts');
+    if (!box) return;
+    try {
+      const r = await api('/api/post-concepts?id=' + encodeURIComponent(pid));
+      let concepts = (r && r.concepts) || [];
+      if (!concepts.length && state.me) {
+        const g = await api('/api/ai/post-tags', { method: 'POST', body: { id: pid } });
+        if (g && g.ok) {
+          concepts = g.concepts || [];
+          if (g.tags && g.tags.length && g.tags.length !== ((state.post && state.post.tags) || []).length) {
+            // 标签有补全时更新显示
+            if (state.post) state.post.tags = g.tags;
+          }
+        }
+      }
+      const b2 = $('postConcepts');
+      if (b2 && concepts.length) {
+        b2.innerHTML = concepts.map(function (c) {
+          return '<span class="concept-chip">' + escHtml(c) + '</span>';
+        }).join('');
+      }
+    } catch (e) {}
   }
 
   async function toggleFlag(key, value) {
@@ -8984,6 +9310,9 @@ vague | adj. 模糊的"></textarea>
     $('btnPolish').onclick = a365Polish;
     $('aipBtnTrans').onclick = a365Translate;
     $('btnDict').onclick = a365Dict;
+    $('btnFeedback').onclick = a365Feedback;
+    $('btnPaperGen').onclick = a365Paper;
+    $('btnRoadmapGen').onclick = a365Roadmap;
     $('dictWord').addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); a365Dict(); }
     });
@@ -9067,6 +9396,10 @@ on('dailyToggle', () => {
   var t = $('dailyToggle');
   if (t) t.textContent = dailyState.collapsed ? '展开' : '收起';
 });
+on('recClose', () => {
+  var rb = $('todayRec');
+  if (rb) rb.hidden = true;
+});
 on('btnCodeBack', () => show('list'));
 on('btnCodeComplete', () => runCodeAI('complete'));
 on('btnCodeReview', () => runCodeAI('review'));
@@ -9119,6 +9452,14 @@ on('graphFilter', () => {
     // 本周学习报告
     on('btnWeeklyRefresh', () => { loadWeekly(); toast('已刷新'); });
     on('btnWeeklyComment', () => weeklyComment());
+    // AI 学习画像刷新（强制重生）
+    on('btnAiProfileRefresh', async () => {
+      try {
+        const r = await api('/api/me/ai-profile/refresh', { method: 'POST', body: {} });
+        if (r && r.ok) { loadAiProfile(); toast('画像已更新'); }
+        else toast((r && r.error) || '刷新失败', true);
+      } catch (e) { toast('刷新失败', true); }
+    });
 
     on('btnBell', openInbox);
     on('btnInboxBack', () => { loadStats(); loadList(); show('list'); });
@@ -9988,6 +10329,32 @@ async function loadDaily() {
     box.hidden = false;
   } catch (e) {
     // 没登录 / 后端异常时静默隐藏，别打断首页
+    box.hidden = true;
+  }
+}
+
+// 今日推荐（AI 学习画像）
+async function loadTodayRec() {
+  const box = $('todayRec');
+  if (!box) return;
+  try {
+    const r = await api('/api/me/ai-profile');
+    if (!r || !r.ok) { box.hidden = true; return; }
+    if (r.ai && r.ai.summary) $('recSummary').textContent = r.ai.summary;
+    else $('recSummary').textContent = '今日学习推荐';
+    const today = r.today || [];
+    const stats = r.stats || {};
+    $('recList').innerHTML = today.map(function (t) {
+      return '<span class="rec-chip">' + esc(t.text || '') + '</span>';
+    }).join('') +
+      (stats.flash_due ? '<span class="rec-chip">待复习 ' + stats.flash_due + ' 张</span>' : '');
+    const nxt = (r.ai && r.ai.next) || [];
+    $('recAiNext').innerHTML = nxt.length
+      ? '<div class="rec-next-title">AI 建议</div>' +
+        nxt.map(function (x) { return '<div class="rec-next-item">· ' + esc(x) + '</div>'; }).join('')
+      : '';
+    box.hidden = false;
+  } catch (e) {
     box.hidden = true;
   }
 }
@@ -11282,6 +11649,7 @@ async function openShop() {
     loadList();
     // 每日一题横幅（没登录时它会自己隐藏）
     loadDaily();
+    loadTodayRec();
 
     // 先按本地状态把界面显示出来，别让用户盯着空白
     show(state.me ? 'list' : (state.token ? 'list' : 'auth'));

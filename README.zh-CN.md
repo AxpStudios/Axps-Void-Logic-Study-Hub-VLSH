@@ -116,7 +116,10 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 错题本 | AI 测验的错题一键收录，按 SM-2 排期 |
 | 变式题 | 从错题生成同知识点变式题（4 选项 + 解析），按错题 id 缓存，同一错题只生成一次 |
 | 帖子转闪卡 | 帖子一键提取 3–5 张问答卡进错题本（SM-2 排期） |
+| 智能组卷 | 按知识点从 `quiz_bank` + `daily_challenges` + `flashcards` 抽题，AI 只补题与排序，生成 5–10 题小卷；提交后自动批改，错题进错题本，正确率写周报 |
 | 每周学习报告 | 本周发帖/回复/专注/答题/积分/AI 调用/签到统计；点「AI 点评」才调 GLM 写 100 字 |
+| AI 学习画像 | 本地 SQL 聚合薄弱知识点、遗忘曲线、活跃时段、常错题型；AI 只做「解读 + 下一步建议」；输出存 `user_ai_profile`，按天缓存 |
+| 今日推荐 | 首页卡片：复习 3 张卡、做 1 道变式题、看 1 篇相关帖 |
 | 每日一题 | AI 每天出一道单选题，答对 +10 积分；按用户「学龄段」出不同难度的题（幼儿园→大学），按日期+学龄段缓存 |
 | 专注番茄钟 | 25 分钟，完成得 20 积分；**时长由服务端计算**，改前端没用；每天最多 8 个 |
 | 每日签到 | 积分 + 连签加成（基础 5 分 + 每天 2 分，封顶 5 天） |
@@ -144,6 +147,10 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 联网搜索 | AI Pro+ 里的可勾选开关，模型自判要不要搜、回答带引用；赞助用户每天 10 次，不占 token 额度 |
 | 赞助 | 任意金额赞助一次 → 永久可用 DeepSeek（每天 30 轮 + 5,000 tokens）。用户提交「金额 + 微信交易单号」申请，站长核对后通过 |
 | 统一 AI 缓存 | `ai_cache` 带 TTL + 命中/未命中统计，后台 AI 面板显示缓存命中率；帖子内容变化自动失效 |
+| 作文 / 答案批改 | 提交一段文字（20 字以上），返回结构 / 论据 / 语言 / 改进版四段点评，按 `uid + 内容 hash` 缓存 |
+| 学习路线图 | 输入目标（如「30 天 Python 爬虫」），生成 4 周路线 + 每周任务 + 站内相关帖链接；可打勾进度，存 `study_roadmaps` |
+| 帖子自动标签 + 知识点 | 发帖后本地关键词匹配现有标签，匹配不到再调 GLM 输出 `{tags, concepts}`；`concepts` 存 `post_concepts`，按内容指纹只生成一次 |
+| 代码沙盒报错解释 | 运行 html/js 时捕获 `window.onerror` / `console.error`，把错误栈 + 代码块交给 GLM，返回原因 + 修复建议 + 改好的代码，按代码 hash + 错误文本缓存 |
 
 ### 社区与体验
 
@@ -221,6 +228,49 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 - **变式题**：`POST /api/flashcard/variant` 读错题 → GLM 出 JSON（题干/4 选项/答案下标/解析）→ 存 `quiz_bank`（`source_id` 唯一约束），同一错题只生成一次。
 - **AI 出题 / 每日一题**：`_daily_generate_checked()` 生成后过 `_daily_selfcheck()`（选项同质、解析与答案一致、数值核对、选项非占位符……）；连续 3 次不过就退回内置题库。题目按 `(date, grade)` 存 `daily_challenges`。
 - **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。
+
+### AI 学习画像 / 今日推荐
+
+- `db.profile_stats(uid)` 全部用本地 SQL 聚合：`review_logs` / `daily_answers` / `ai_usage` / `focus_sessions` / `points_ledger` / `flashcards`。
+  产出 `daily`、`flash_due`、`weak_cards`、`wrong_daily`、`active_hours`、`peak_hour`、`wrong_kinds`、`focus`、`ai`、`last7`。
+- 只把**聚合结果**交给 `ai_tools.profile_review()`（不是原始流水），模型只回 `{summary, next}`。
+- 结果存 `user_ai_profile(uid, period='day:YYYY-MM-DD', data)`，按天缓存；`GET /api/me/ai-profile` 读缓存，`POST /api/me/ai-profile/refresh` 强制重生。
+- 首页「今日推荐」卡由 `today` 字段渲染（复习 X 张 + 做 1 道变式题 + 看 1 篇相关帖）。
+- 后台 AI 面板另有缓存命中率（`ai_cache_stats`）。
+
+### AI 智能组卷 / 错题重练
+
+- 本地先筛：`quiz_bank`（同知识点已有题）+ `daily_challenges` + 到期 `flashcards`；AI 只负责**补题**（`ai_tools.paper_questions`）和排序。
+- `POST /api/quiz/generate` 生成；`POST /api/quiz/save` 存 `quiz_papers`；`POST /api/quiz/submit` 批改：
+  算分、错题**自动进 `flashcards`**、正确率写周报（`weekly_report` 读 `quiz_papers`）。
+- 缓存：`ai_cache` key = `paper|uid|topic|count`，TTL 24h，同一用户同一知识点 24h 内不重复生成。
+
+### AI 代码沙盒报错解释
+
+- `buildSandboxDoc()` 在沙盒脚本里注入 `console.error` / `window.onerror` 的捕获，用 `parent.postMessage({__codeErr}, '*')` 上报
+  （iframe 是 opaque origin，不能读它的 DOM）。
+- 父页面 `toggleRun()` 监听 message，出现错误就在预览条上显示「🤖 AI 解释报错」按钮。
+- `POST /api/ai/code-error`（仅登录用户）把代码 + 错误发给 GLM，返回 `{cause, fix, code}`；
+  缓存 key = 代码 hash + 错误文本 hash。固定走 GLM，不用 DeepSeek。
+- 每天次数受 `TOOL_RATE_MAX['code_error']` 限流。
+
+### AI 帖子自动标签 + 知识点
+
+- `POST /api/ai/post-tags`：先看帖子已有标签，用本地关键词匹配；匹配不到再调 GLM 输出 `{tags, concepts}`。
+- `concepts` 写 `post_concepts(postId, concept)`，供知识图谱 / RAG / 推荐复用（`post_concepts_search`）。
+- 按内容指纹缓存：`ai_cache` key = `tags|postId|fingerprint`，**只生成一次**，帖子内容变了才重新生成。
+
+### AI 作文 / 答案批改
+
+- `POST /api/ai/feedback`（登录 + 限流）调 `ai_tools.essay_feedback()`，返回 `{structure, evidence, language, improved}`。
+- 限制：文字 20 字以上、最多 8000 字；结果存 `ai_feedback(uid, hash, data)`，按 `uid + 内容 hash` 缓存。
+
+### AI 学习路线图
+
+- `POST /api/roadmaps` 输入目标 + 天数，调 `ai_tools.study_roadmap()` 输出 4 周 `weeks[{week, theme, tasks[], posts[]}]`；
+  站内相关帖只从候选 id 里挑。
+- 存 `study_roadmaps(id, uid, goal, weeks, done)`；`POST /api/roadmaps/toggle` 打勾/取消一步（`done` 是步骤下标数组）；
+  `POST /api/roadmaps/delete` 删除。
 
 ### 学习系统（SM-2）
 
@@ -346,16 +396,19 @@ VLSH/
 
 ## 数据模型
 
-SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**34 张表**，按用途分：
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**39 张表**，按用途分：
 
 | 组 | 表 | 用途 |
 |----|----|------|
 | 内容 | `posts` `replies` `reply_votes` `bookmarks` | 帖子 / 回复 / 赞踩 / 收藏 |
 | 帖子搜索 | `posts_fts`（FTS5 虚拟表） | 分词索引，中文按二元切词 |
+| 帖子知识点 | `post_concepts` | 帖子 → 知识点，供图谱 / RAG / 推荐复用 |
 | 账号数据 | `points_ledger` `checkins` `badges` `tasks` `balances` `shop_purchases` | 积分流水、签到、徽章、任务、商店 |
 | 学习 | `word_cards` `text_cards` `flashcards` `review_logs` `quiz_bank` | 三套 SRS 卡 + 复习日志 + 变式题库 |
+| 组卷 | `quiz_papers` | 一份卷子一行（题目/答案/分数） |
 | 每日一题 | `daily_challenges` `daily_answers` | 按 `(date, grade)` 存题与作答 |
 | AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | 统一缓存、用量、对话、搜索次数 |
+| 画像 / 批改 | `user_ai_profile` `ai_feedback` `study_roadmaps` | 学习画像、作文批改、学习路线图 |
 | 赞助 | `subscriptions` `sponsors` `sponsor_claims` | 订阅/赞助记录/申请 |
 | 外部缓存 | `word_cache` `github_cache` | 单词例句 / 仓库摘要（按 key 缓存） |
 | 其它 | `notifications` `meta` `mindmaps` `focus_sessions` … | 通知、键值元数据、脑图、番茄钟 |

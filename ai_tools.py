@@ -714,3 +714,278 @@ def related(title, body, candidates, provider=None):
             break
 
     return True, {"ids": out, "model": (meta or {}).get("model", "")}
+
+# ================================================================== 新功能：画像 / 组卷 / 代码报错 / 标签知识点 / 作文批改 / 路线图
+
+# ---------- 1. 学习画像的「解读 + 建议」
+PROFILE_REVIEW_SYS = (
+    "你是学习教练。给你一个学习者的学习统计（薄弱知识点、遗忘曲线、活跃时段、"
+    "常错题型、最近 7 天活跃）。请用 80 字以内给出解读和下一步建议。\n"
+    "只基于给的数据，不要编造。严格 JSON：\n"
+    "{\"summary\":\"一句解读\",\"next\":[\"建议1\",\"建议2\"]}"
+)
+
+
+def profile_review(stats, provider=None):
+    """把本地算好的统计交给模型做解读。返回 (ok, {summary, next} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    # 只喂聚合后的数据（不是原始流水）
+    brief = {
+        "daily": stats.get("daily", {}),
+        "flash_due": stats.get("flash_due", 0),
+        "weak_cards": stats.get("weak_cards", [])[:5],
+        "wrong_daily": stats.get("wrong_daily", [])[:3],
+        "peak_hour": stats.get("peak_hour", -1),
+        "wrong_kinds": stats.get("wrong_kinds", [])[:5],
+        "focus": stats.get("focus", {}),
+        "ai": stats.get("ai", {}),
+        "last7": stats.get("last7", []),
+    }
+    ok, text, meta = ai.ask_msgs(
+        [{"role": "system", "content": PROFILE_REVIEW_SYS},
+         {"role": "user", "content": json.dumps(brief, ensure_ascii=False)}],
+        max_tokens=300, temperature=0.4, provider=provider)
+    if not ok:
+        return False, text
+    data = _extract_json(text)
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    nxt = data.get("next") or []
+    if isinstance(nxt, str):
+        nxt = [nxt]
+    return True, {"summary": _clip(data.get("summary"), 200),
+                  "next": [_clip(x, 100) for x in nxt if str(x).strip()][:4],
+                  "model": (meta or {}).get("model", "")}
+
+
+# ---------- 2. 智能组卷：补题（AI 只补题和排序）
+PAPER_SYS = (
+    "你是出题助手。给定一批已有题目（题干/选项/答案）和一个知识点，"
+    "请只补充 1-3 道同知识点缺少的新题，然后给出排序建议。\n"
+    "严格 JSON：{\"questions\":[{\"question\":\"题干\",\"options\":[\"A\",\"B\",\"C\",\"D\"],"
+    "\"answer\":0,\"explain\":\"解析\"}]}\n"
+    "answer 是正确选项下标（0 开始）。选项不要带字母前缀。"
+)
+
+
+def paper_questions(topic, existing, count=3, level="", provider=None):
+    """补题 + 排序：根据已有题，AI 补充新题。返回 (ok, {questions:[...]} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    if not topic:
+        return False, "缺少知识点"
+    ex_lines = []
+    for q in existing[:12]:
+        ex_lines.append("- " + str(q.get("question", ""))[:80])
+    user = ("知识点：%s\n已有题目：\n%s\n请补充 %d 道同知识点新题，难度：%s"
+            % (topic, "\n".join(ex_lines) or "(暂无)", count, level or "中等"))
+    data = None
+    meta = {}
+    for _try in range(2):
+        ok, text, meta = ai.ask_msgs(
+            [{"role": "system", "content": PAPER_SYS},
+             {"role": "user", "content": user}],
+            max_tokens=1600, temperature=0.5, provider=provider)
+        if not ok:
+            return False, text
+        data = _extract_json(text)
+        if isinstance(data, dict):
+            break
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    qs = []
+    for q in (data.get("questions") or [])[:count]:
+        if not isinstance(q, dict):
+            continue
+        opts = [re.sub(r"^[A-Da-d][\.\、\)）:：]\s*", "", str(o).strip()).strip()
+                for o in (q.get("options") or []) if str(o).strip()][:4]
+        if len(opts) < 2:
+            continue
+        try:
+            ans = int(q.get("answer", 0))
+        except (TypeError, ValueError):
+            ans = 0
+        if ans < 0 or ans >= len(opts):
+            ans = 0
+        qs.append({"question": _clip(q.get("question"), 500),
+                   "options": opts, "answer": ans,
+                   "explain": _clip(q.get("explain"), 400)})
+    return True, {"questions": qs, "model": (meta or {}).get("model", "")}
+
+
+# ---------- 3. 代码沙盒报错解释
+CODE_ERR_SYS = (
+    "你是编程助教。给你一段代码和它的运行报错，请分析原因、给出修复建议、"
+    "并返回修改后的完整代码。\n"
+    "严格 JSON：{\"cause\":\"可能原因\",\"fix\":\"修复建议\",\"code\":\"修改后的完整代码\"}\n"
+    "只输出 JSON。code 里用 \\n 换行（JSON 字符串内自然转义）。"
+)
+
+
+def code_error(code, error, lang="js", provider=None):
+    """解释代码沙盒里的运行错误。返回 (ok, {cause, fix, code, model} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    code = _clip(code, 6000)
+    error = _clip(error, 1000)
+    if not code:
+        return False, "代码是空的"
+    if not error:
+        return False, "没有错误信息"
+    user = ("语言：%s\n代码：\n" % (lang or "js")) + code + "\n报错：" + error
+    ok, text, meta = ai.ask_msgs(
+        [{"role": "system", "content": CODE_ERR_SYS},
+         {"role": "user", "content": user}],
+        max_tokens=1600, temperature=0.3, provider=provider)
+    if not ok:
+        return False, text
+    data = _extract_json(text)
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    return True, {"cause": _clip(data.get("cause"), 500),
+                  "fix": _clip(data.get("fix"), 500),
+                  "code": _clip(data.get("code"), 6000),
+                  "model": (meta or {}).get("model", "")}
+
+
+# ---------- 4. 帖子自动标签 + 知识点抽取
+TAG_CONCEPT_SYS = (
+    "你是学习论坛的内容分析助手。给你一篇帖子的标题和正文，请提取：\n"
+    "1. tags：1-5 个标签（短词，不超过 12 字，可带中文）\n"
+    "2. concepts：1-6 个知识点（短名称，如「二次函数」「现在进行时」）\n"
+    "严格 JSON：{\"tags\":[],\"concepts\":[]}，只输出 JSON。"
+)
+
+
+def post_tags_concepts(title, body, provider=None):
+    """从帖子抽标签 + 知识点。返回 (ok, {tags, concepts} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    t = _clip(title, 120)
+    b = _truncate(body or "", 2000)
+    if not t and not b:
+        return False, "帖子没有内容"
+    ok, text, meta = ai.ask_msgs(
+        [{"role": "system", "content": TAG_CONCEPT_SYS},
+         {"role": "user", "content": "标题：%s\n正文：%s" % (t, b)}],
+        max_tokens=400, temperature=0.3, provider=provider)
+    if not ok:
+        return False, text
+    data = _extract_json(text)
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+
+    def _clean_list(xs, n):
+        out = []
+        for x in (xs or []):
+            s = str(x).strip()
+            if s and len(s) <= 20 and s not in out:
+                out.append(s)
+            if len(out) >= n:
+                break
+        return out
+    return True, {"tags": _clean_list(data.get("tags"), 5),
+                  "concepts": _clean_list(data.get("concepts"), 6),
+                  "model": (meta or {}).get("model", "")}
+
+
+# ---------- 5. 作文/答案批改
+FEEDBACK_SYS = (
+    "你是语文 / 英语作文批改老师。给一段学生文字，从四方面点评：\n"
+    "结构、论据、语言、改进版。\n"
+    "严格 JSON：{\"structure\":\"结构点评\",\"evidence\":\"论据点评\","
+    "\"language\":\"语言点评\",\"improved\":\"改进版（改写全文）\"}\n"
+    "只输出 JSON。点评各 60 字以内；improved 不超过原文的 1.5 倍。"
+)
+
+
+def essay_feedback(text, title="", provider=None):
+    """批改一段作文/答案。返回 (ok, {structure, evidence, language, improved} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    body = _clip(text, 4000)
+    if len(body.strip()) < 20:
+        return False, "文字太短（至少 20 字）"
+    user = ("题目/要求：%s\n\n原文：\n%s" % (_clip(title, 100), body)) if title else body
+    data = None
+    meta = {}
+    for _try in range(2):
+        ok, out, meta = ai.ask_msgs(
+            [{"role": "system", "content": FEEDBACK_SYS},
+             {"role": "user", "content": user}],
+            max_tokens=2400, temperature=0.4, provider=provider)
+        if not ok:
+            return False, out
+        data = _extract_json(out)
+        if isinstance(data, dict):
+            break
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    return True, {
+        "structure": _clip(data.get("structure"), 300),
+        "evidence": _clip(data.get("evidence"), 300),
+        "language": _clip(data.get("language"), 300),
+        "improved": _clip(data.get("improved"), 4000),
+        "model": (meta or {}).get("model", ""),
+    }
+
+
+# ---------- 6. 学习路线图
+ROADMAP_SYS = (
+    "你是学习规划师。给定学习目标和时长，输出 4 周路线图：\n"
+    "每周有主题 + 3-5 个任务；每周可关联 0-2 篇站内帖子（只给候选列表里的 id）。\n"
+    "严格 JSON：{\"weeks\":[{\"week\":1,\"theme\":\"主题\","
+    "\"tasks\":[\"任务1\",\"任务2\"],\"posts\":[\"帖子id\"]}]}\n"
+    "只输出 JSON。"
+)
+
+
+def study_roadmap(goal, days=30, candidates=None, provider=None):
+    """生成学习路线图。返回 (ok, {weeks:[...]} 或错误)。"""
+    if not _ready():
+        return False, "AI 功能未启用或没配置 Key"
+    goal = _clip(goal, 200)
+    if not goal:
+        return False, "缺少学习目标"
+    try:
+        days = max(7, min(120, int(days)))
+    except (TypeError, ValueError):
+        days = 30
+    cand_lines = []
+    for c in (candidates or [])[:20]:
+        cand_lines.append("- id=%s 标题=%s" % (str(c.get("id", ""))[:40],
+                                              str(c.get("title", ""))[:60]))
+    user = ("目标：%s\n总时长：%d 天\n站内候选帖子：\n%s"
+            % (goal, days, "\n".join(cand_lines) or "(无)"))
+    data = None
+    meta = {}
+    for _try in range(2):
+        ok, text, meta = ai.ask_msgs(
+            [{"role": "system", "content": ROADMAP_SYS},
+             {"role": "user", "content": user}],
+            max_tokens=1800, temperature=0.4, provider=provider)
+        if not ok:
+            return False, text
+        data = _extract_json(text)
+        if isinstance(data, dict):
+            break
+    if not isinstance(data, dict):
+        return False, "AI 返回的不是有效 JSON"
+    weeks = []
+    valid_ids = {str(c.get("id", "")) for c in (candidates or [])}
+    for wk in (data.get("weeks") or [])[:6]:
+        if not isinstance(wk, dict):
+            continue
+        tasks = [str(t).strip() for t in (wk.get("tasks") or []) if str(t).strip()][:6]
+        posts = [str(p).strip() for p in (wk.get("posts") or [])
+                 if str(p).strip() in valid_ids][:2]
+        try:
+            num = int(wk.get("week", len(weeks) + 1))
+        except (TypeError, ValueError):
+            num = len(weeks) + 1
+        weeks.append({"week": num, "theme": _clip(wk.get("theme"), 60),
+                      "tasks": tasks, "posts": posts})
+    if not weeks:
+        return False, "AI 没生成出路线图"
+    return True, {"weeks": weeks, "model": (meta or {}).get("model", "")}

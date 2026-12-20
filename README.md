@@ -116,7 +116,10 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Flashcards | Wrong answers from AI quizzes go to a deck, scheduled by SM-2 |
 | Variant questions | Generate a same-topic variant question (4 options + explanation) from a mistake; cached per mistake id, generated once |
 | Post → flashcards | Extract 3–5 Q&A cards from a post into the mistake deck (SM-2 scheduled) |
+| Smart quiz papers | Pull same-topic questions from `quiz_bank` + `daily_challenges` + `flashcards`; AI only fills gaps and orders them, producing a 5–10 question paper; auto-graded on submit, wrong answers go to `flashcards`, accuracy feeds the weekly report |
 | Weekly report | Weekly counts of posts / replies / focus / answers / points / AI calls / check-ins; "AI comment" calls GLM for ~100 words |
+| AI learner profile | Local SQL aggregates weak points, forgetting curve, active hours and common mistake types; AI only writes "interpretation + next steps"; stored in `user_ai_profile`, cached per day |
+| Today's picks | Home card: review 3 cards, do 1 variant question, read 1 related post |
 | Daily challenge | One AI-written multiple-choice question a day, +10 points when correct. Difficulty follows the user's grade setting (kindergarten → university); cached per date+grade |
 | Focus timer | 25 minutes, 20 points on completion; **duration measured server-side** — editing the client does nothing; max 8 per day |
 | Daily check-in | Points + streak bonus (5 base + 2/day, capped at 5 days) |
@@ -144,6 +147,10 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Web search | Opt-in checkbox in AI Pro+ — the model decides whether to search and answers with citations; sponsors only, 10/day, not counted against the token quota |
 | Sponsorship | Any amount once → permanent DeepSeek access (30 chats + 5,000 tokens a day). Users submit a claim (amount + WeChat trade number); the owner verifies and approves |
 | Unified AI cache | `ai_cache` with TTL + hit/miss stats; the admin AI panel shows the cache hit rate; invalidated when a post changes |
+| Essay feedback | Submit a text (20+ chars), get structure / evidence / language / improved-version feedback; cached by `uid + content hash` |
+| Study roadmap | Give a goal (e.g. "30-day Python scraping"), get a 4-week roadmap with weekly tasks + related site posts; tick progress, stored in `study_roadmaps` |
+| Post auto-tags + concepts | After posting, local keyword match first, then GLM returns `{tags, concepts}`; concepts go to `post_concepts`, generated once per content fingerprint |
+| Code sandbox error explainer | Run html/js and capture `window.onerror` / `console.error`; send error stack + code to GLM, get cause + fix + corrected code, cached by code hash + error text |
 
 ### Community & UX
 
@@ -221,6 +228,49 @@ browser → fetch('/api/xxx') → serve.py Handler
 - **Variant questions**: `POST /api/flashcard/variant` reads the mistake → GLM returns JSON (question / 4 options / answer index / explanation) → stored in `quiz_bank` (unique per `source_id`), generated once.
 - **Daily / quiz generation**: `_daily_generate_checked()` runs `_daily_selfcheck()` (homogeneous options, explanation matches answer, numeric check, no placeholder options…); after 3 failures it falls back to the built-in bank. Stored by `(date, grade)` in `daily_challenges`.
 - **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time).
+
+### AI learner profile / today's picks
+
+- `db.profile_stats(uid)` is all local SQL aggregation over `review_logs` / `daily_answers` / `ai_usage` / `focus_sessions` / `points_ledger` / `flashcards`:
+  produces `daily`, `flash_due`, `weak_cards`, `wrong_daily`, `active_hours`, `peak_hour`, `wrong_kinds`, `focus`, `ai`, `last7`.
+- Only the **aggregates** go to `ai_tools.profile_review()` (never raw logs); the model returns `{summary, next}`.
+- Stored in `user_ai_profile(uid, period='day:YYYY-MM-DD', data)`, cached per day; `GET /api/me/ai-profile` reads the cache, `POST /api/me/ai-profile/refresh` regenerates.
+- The home "today's picks" card renders from `today` (review X cards + 1 variant question + 1 related post).
+- The admin AI panel shows the cache hit rate (`ai_cache_stats`).
+
+### Smart quiz papers / mistake re-practice
+
+- Local first: `quiz_bank` (same-topic bank) + `daily_challenges` + due `flashcards`; AI only **adds questions** (`ai_tools.paper_questions`) and orders them.
+- `POST /api/quiz/generate` builds; `POST /api/quiz/save` stores in `quiz_papers`; `POST /api/quiz/submit` grades:
+  score, wrong answers **go to `flashcards`**, accuracy feeds the weekly report.
+- Cache: `ai_cache` key = `paper|uid|topic|count`, TTL 24h — no regeneration within 24h for the same user+topic.
+
+### Code sandbox error explainer
+
+- `buildSandboxDoc()` injects error capture for `console.error` / `window.onerror` in the sandbox script and reports via
+  `parent.postMessage({__codeErr}, '*')` (the iframe is opaque-origin, so its DOM cannot be read).
+- The parent `toggleRun()` listens for message; on error it shows a "🤖 AI explain error" button on the preview bar.
+- `POST /api/ai/code-error` (logged-in only) sends code + error to GLM, returns `{cause, fix, code}`;
+  cache key = code hash + error text hash. Always GLM, never DeepSeek.
+- Daily calls are rate-limited by `TOOL_RATE_MAX['code_error']`.
+
+### Post auto-tags + concepts
+
+- `POST /api/ai/post-tags`: check existing tags first (local keyword match); if not enough, call GLM for `{tags, concepts}`.
+- `concepts` go to `post_concepts(postId, concept)`, reused by knowledge graph / RAG / recommendations (`post_concepts_search`).
+- Cached by content fingerprint: `ai_cache` key = `tags|postId|fingerprint` — generated **once**, regenerated only when the post changes.
+
+### Essay / answer feedback
+
+- `POST /api/ai/feedback` (login + rate limit) calls `ai_tools.essay_feedback()`, returns `{structure, evidence, language, improved}`.
+- Limits: 20+ chars, max 8000; stored in `ai_feedback(uid, hash, data)`, cached by `uid + content hash`.
+
+### Study roadmap
+
+- `POST /api/roadmaps` takes a goal + days, calls `ai_tools.study_roadmap()` for a 4-week `weeks[{week, theme, tasks[], posts[]}]`;
+  related site posts are only picked from candidate ids.
+- Stored in `study_roadmaps(id, uid, goal, weeks, done)`; `POST /api/roadmaps/toggle` ticks a step (`done` is an array of step indices);
+  `POST /api/roadmaps/delete` removes it.
 
 ### Learning (SM-2)
 
@@ -346,16 +396,19 @@ VLSH/
 
 ## Data Model
 
-SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **34 tables**, grouped by purpose:
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **39 tables**, grouped by purpose:
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
 | Content | `posts` `replies` `reply_votes` `bookmarks` | Posts / replies / votes / bookmarks |
 | Post search | `posts_fts` (FTS5 virtual table) | Tokenized index, CJK bigrams |
+| Post concepts | `post_concepts` | Post → concepts, reused by graph / RAG / recommendations |
 | Account data | `points_ledger` `checkins` `badges` `tasks` `balances` `shop_purchases` | Points ledger, check-ins, badges, tasks, shop |
 | Learning | `word_cards` `text_cards` `flashcards` `review_logs` `quiz_bank` | Three SRS decks + review log + variant bank |
+| Quiz papers | `quiz_papers` | One row per paper (questions / answers / score) |
 | Daily | `daily_challenges` `daily_answers` | Questions and answers per `(date, grade)` |
 | AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | Unified cache, usage, chats, search counts |
+| Profile / feedback | `user_ai_profile` `ai_feedback` `study_roadmaps` | Learner profile, essay feedback, study roadmaps |
 | Sponsorship | `subscriptions` `sponsors` `sponsor_claims` | Subscriptions / sponsorships / claims |
 | External cache | `word_cache` `github_cache` | Word examples / repo summaries (keyed cache) |
 | Other | `notifications` `meta` `mindmaps` `focus_sessions` … | Notifications, key-value meta, mind maps, focus sessions |
