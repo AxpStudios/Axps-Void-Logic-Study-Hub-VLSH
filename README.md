@@ -16,10 +16,14 @@
 
 - [Quick Start](#quick-start)
 - [Features](#features)
+- [How It Works](#how-it-works)
 - [Tech Stack](#tech-stack)
 - [Architecture](#architecture)
+- [Data Model](#data-model)
+- [Runtime](#runtime)
 - [Security](#security)
 - [Third-party login](#third-party-login)
+- [Development Guide](#development-guide)
 - [Testing](#testing)
 - [Status](#status)
 - [Known Limitations](#known-limitations)
@@ -171,6 +175,79 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 
 ---
 
+## How It Works
+
+How each feature is implemented: what is stored, how a request flows, and when caches expire.
+
+### Request lifecycle
+
+```
+browser → fetch('/api/xxx') → serve.py Handler
+  ├─ parse path / query / JSON body
+  ├─ _ROUTES[("GET", path)] or ("POST", path) → route table lookup
+  ├─ auth: _token() accepts Authorization: Bearer or ?token=
+  ├─ handler(self, {q, body}) → _ok(**data) / _err(msg, status)
+  └─ _send_compressed(): gzip (≥1KB, when accepted) + ETag/304 + Cache-Control
+```
+
+- Routes are registered at import time by the `@route(method, path)` decorator into the `_ROUTES` dict — 137 routes, no framework, plain lookup.
+- Every response is `{"ok": true, ...}` / `{"ok": false, "error": "..."}`; HTTP status follows the semantics (400/401/403/404/429/502).
+- Static serving goes through `translate_path` whitelist: `.py` / `.pyc` / `.db` / `.json` can never be fetched, `realpath` blocks traversal.
+
+### Accounts and login
+
+- Accounts live in `users.json` (under DATA_ROOT, not in the repo). Password = `sha256(salt + password)` with `hmac.compare_digest` constant-time compare.
+- Login issues a memory token (7-day TTL); requests send `Authorization: Bearer <token>`.
+- Owner/admin roles come from `admins.json`; the admin panel additionally needs `X-Admin-Token` (obtained via `/api/admin/unlock` with the owner key, kept in memory).
+- GitHub OAuth is the standard authorization-code flow; first login asks you to set your own username/password (screened by the word filter + duplicate check).
+
+### Posts and search
+
+- Posts are the SQLite `posts` table; replies are a separate `replies` table keyed by `postId`. Categories are 24 fixed ids (`forum.py: CATEGORIES`).
+- Search uses **FTS5**: `posts_fts` stores tokenized `title_t/body_t/tags_t/name_t` (CJK bigrams), and hit positions are computed separately.
+- `createdAt` is milliseconds; `aiAt` / `aiFingerprint` decide if a cached summary is stale.
+- Shop pins/glows are **lazy-expire**: checked on read (`pinnedUntil` / `glowUntil`), no cron required.
+
+### AI calls and caching
+
+- Two engines: **GLM** (Zhipu, free) and **DeepSeek** (`deepseek-flash`, sponsors/owner).
+- Choice order: user `settings.ai_provider` > global `default_provider`; missing permission or exhausted quota falls back automatically.
+- All calls go through `ai_summary.ask_msgs()` / `ask_msgs_stream()`; DeepSeek uses `reasoning_effort:"none"` plus optional `deepseek_web_search`.
+- **Unified cache** `ai_cache(cKey, tool, postId, payload, model, createdAt, expiresAt)`:
+  - Post-level tools (summary, quiz, flashcards, keywords, related): `cKey` = tool + post id + content fingerprint → editing the post invalidates the cache.
+  - Others (variants, word examples, repo summaries) have their own tables/keys with TTL.
+  - Hits/misses are counted in `meta` (`cache_hit` / `cache_miss`); the admin AI panel shows the hit rate.
+- Per-feature rate buckets (`TOOL_RATE_MAX`: quiz 6 / cards 6 / plan 20 / tutor 8 …); sponsors are unlimited.
+- **Variant questions**: `POST /api/flashcard/variant` reads the mistake → GLM returns JSON (question / 4 options / answer index / explanation) → stored in `quiz_bank` (unique per `source_id`), generated once.
+- **Daily / quiz generation**: `_daily_generate_checked()` runs `_daily_selfcheck()` (homogeneous options, explanation matches answer, numeric check, no placeholder options…); after 3 failures it falls back to the built-in bank. Stored by `(date, grade)` in `daily_challenges`.
+- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time).
+
+### Learning (SM-2)
+
+- Word cards `word_cards`, text cards `text_cards`, mistake cards `flashcards` — three tables with the same fields (`interval` / `ease_factor` / `reps` / `lapses` / `next_review_at`).
+- `sm2(interval, ease, reps, quality)`: q<3 resets to 1 day and reps 0; `ease_factor` follows the SM-2 formula with a 1.3 floor.
+- Each review writes `review_logs`; "due" means `next_review_at <= now`. Focus-timer duration is **computed server-side from `startedAt`** — editing the client changes nothing.
+
+### Sponsorship and quotas
+
+- Sponsors live in `sponsors` (`total_yuan > 0` = permanent); claims in `sponsor_claims` (amount + WeChat trade number).
+- User submits a claim → owner gets notified → after verifying, "approve" writes to `sponsors` / "reject" marks the claim.
+- Free tier per day: 5000 tokens, 30 chats, 10 web searches (`ai_usage` / `ai_chat_turns` / `ai_web_searches`, per-day rows).
+
+### GitHub integration
+
+- `github_data.fetch()` grabs user + repos + public events → 6h cache (`data/github_cache.json`).
+- Repo summary cards: `repos()` takes the latest 6 repos + first 2000 chars of README → GLM 60-word summary → `github_cache`, fingerprint = repo name + stars + description, 24h TTL.
+
+### Frontend (single-file SPA)
+
+- Views are `<section class="view" id="view-xxx">` in `forum.html`; `show(view)` toggles `.active`.
+- No framework: state lives in the `state` object, rendering is template strings + `escHtml`, requests go through `api()` (auto token, 401 handling).
+- Liquid glass: `.glass` in `style.css` + WebGL refraction in `liquid-glass.js` (falls back to plain frosted glass without WebGL2).
+- PWA: `service-worker.js` precaches static assets; bump its `VERSION` whenever CSS/JS changes.
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -243,6 +320,85 @@ VLSH/
 **Code size:** 19 backend files / 16,436 lines, `forum.html` 11,345 lines,
 45 test suites / 10,147 lines.
 
+### Module reference
+
+| Module | Lines | What it does |
+|--------|-------|--------------|
+| `serve.py` | ~5,000 | HTTP server, route table (137 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
+| `db.py` | ~4,300 | All SQLite access (162 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights |
+| `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings |
+| `ai_summary.py` | ~670 | Model call layer (GLM/DeepSeek), rate limits, provider list, DeepSeek web search |
+| `ai_tools.py` | ~716 | Post tools: quiz, cards, keywords, related, translate, dictionary, variants, examples |
+| `ai_tutor.py` | ~246 | AI Pro+ chat: system prompt, Socratic mode, history trimming, rate limit |
+| `billing.py` | ~642 | Sponsorship / quotas / claim review / usage stats |
+| `oauth.py` | ~315 | GitHub OAuth authorization-code flow, callback, binding |
+| `github_data.py` | ~317 | GitHub fetch + 6h/24h cache, repo summaries |
+| `attachments.py` | ~319 | Upload saving, type sniffing, text extraction, temp cleanup |
+| `forum.py` | ~558 | Post / reply domain logic, 24 categories, tags |
+| `rag.py` / `web_search.py` | ~247 / ~329 | In-site retrieval / web search (fixed host) |
+| `mindmap.py` | ~261 | Post structure → Mermaid mind map |
+| `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
+| `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
+| `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,345 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+
+---
+
+## Data Model
+
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **34 tables**, grouped by purpose:
+
+| Group | Tables | Purpose |
+|-------|--------|---------|
+| Content | `posts` `replies` `reply_votes` `bookmarks` | Posts / replies / votes / bookmarks |
+| Post search | `posts_fts` (FTS5 virtual table) | Tokenized index, CJK bigrams |
+| Account data | `points_ledger` `checkins` `badges` `tasks` `balances` `shop_purchases` | Points ledger, check-ins, badges, tasks, shop |
+| Learning | `word_cards` `text_cards` `flashcards` `review_logs` `quiz_bank` | Three SRS decks + review log + variant bank |
+| Daily | `daily_challenges` `daily_answers` | Questions and answers per `(date, grade)` |
+| AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | Unified cache, usage, chats, search counts |
+| Sponsorship | `subscriptions` `sponsors` `sponsor_claims` | Subscriptions / sponsorships / claims |
+| External cache | `word_cache` `github_cache` | Word examples / repo summaries (keyed cache) |
+| Other | `notifications` `meta` `mindmaps` `focus_sessions` … | Notifications, key-value meta, mind maps, focus sessions |
+
+**Migrations**: `CREATE TABLE IF NOT EXISTS` only creates new tables; missing columns on old
+databases are added by `_migrate(conn)` using `PRAGMA table_info` + `ALTER TABLE ADD COLUMN`
+(e.g. `ai_cache.expiresAt`, `flashcards.variant_of`). `daily_challenges` originally lacked a
+`grade` column, so the migration rebuilds it with a `(date, grade)` composite key.
+
+**Data directory**: `db.DATA_DIR` defaults to `VLSH/data`; the account store is resolved by
+`accounts.py` automatically (one level above the repo, `data/users.json`) — move the folder and it follows.
+
+---
+
+## Runtime
+
+### Port and listeners
+
+- Fixed **8921**; `pick_port()` reports an error if it is taken (frp points at the fixed port).
+- Two loopback listeners are started: `127.0.0.1:8921` and `::1:8921` (`_IPv6LoopbackHTTPServer`,
+  loopback only — never exposed to the LAN; skipped when IPv6 is unavailable). Public access comes from the frp tunnel.
+
+### Startup flow
+
+1. `launch.py` (every platform script calls it) picks the interpreter → calls `.start.py` / `serve.py`.
+2. `serve.py`: prepares directories, `db.init()` (create tables + `_migrate`), loads config and accounts, starts the HTTP thread.
+3. The banner prints the URL, account count and AI status; type `stop` to quit.
+
+### Request handling
+
+- Each request runs in its own thread (`ThreadingHTTPServer`).
+- Errors are uniformly `{ok: false, error}`; server-side 500s print a traceback.
+- SSE streaming (`/api/chat/stream`): `Content-Type: text/event-stream` + `Connection: close`
+  (no Content-Length; the stream ends when the connection closes).
+- Caching headers: static assets carry ETag/304; `forum.html` is network-first, other static
+  assets are cached by the service worker according to `VERSION`.
+
+### Background work
+
+There is no scheduler. Every expiry is **lazy**: checked on read (pin expiry, glow expiry, AI cache TTL,
+admin token expiry). Leftover upload temp files are cleaned at startup by `attachments.sweep_temp()`
+(older than 1 hour).
+
 ---
 
 ## Security
@@ -281,6 +437,53 @@ Create a GitHub OAuth App at <https://github.com/settings/developers> with the c
 - `baseUrl` is used behind a reverse proxy for the callback URL; leave it empty to use the request's Host
 - First GitHub login goes to a "complete your profile" page where you pick your own username and password
 - WeChat / QQ login existed once, but need a company entity + a filed domain for credentials, so they were removed
+
+---
+
+## Development Guide
+
+### Typical change flow
+
+1. **Backend**: add a `@route` in `serve.py`, put business logic in the matching module (data in `db.py`).
+2. **Frontend**: `forum.html` (single-file SPA) — views are `<section class="view" id="view-xxx">`, rendering uses `escHtml`.
+3. **Styles**: `style.css`; after changing CSS/JS you **must bump `service-worker.js` `VERSION`**, or browsers keep the old cache.
+4. **Tests**: start the server (`ASS_TEST_MODE=1`), then `python tests/selftest_xxx.py`; clean up with
+   `python tools/cleanup_test_data.py --apply` (dry-run by default, only known test prefixes).
+5. **Push**: `python tools/push.py "message"` — retries automatically and blocks sensitive files; **do not use a bare `git push`**.
+
+### Test account conventions
+
+Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `own_` `ui_` `key_` `ow_` `n_` …).
+`TEST_PREFIXES` in the cleanup script lists them all — **only delete by prefix**, never by whitelist
+(real accounts must survive).
+
+### Adding an AI tool
+
+1. Write a prompt + parser in `ai_tools.py` (like `variant()` / `word_example()`), output strict JSON.
+2. Add a route in `serve.py`: login → capability check → rate limit (`rate_limited_tool`) → model call → cache write.
+3. Cache: post-level tools use `ai_cache` (key carries the content fingerprint); standalone ones get their own
+   table (`quiz_bank` / `word_cache` / `github_cache`).
+4. Add UI in `forum.html` + `api('/api/...')`; bump the service-worker `VERSION`.
+5. Add a test (`tests/selftest_*.py`), then run `cleanup_test_data.py --apply`.
+
+### Directory conventions
+
+| Directory | Committed | Notes |
+|-----------|-----------|-------|
+| `data/` | No (git-ignored) | `forum.db`, `oauth.json`, `github_cache.json` |
+| `uploads/` | No | User-uploaded images / video / attachments |
+| `VLSH/../ai_config.json` | No | AI keys (one level above the project, never committed) |
+| `admins.json` | No | Admin list |
+| `assets/` | Yes | Icons (favicon, PWA icons, …) |
+| `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
+| `tests/` | Yes | 45 self-test suites (10,147 lines total) |
+| `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
+
+### Code style
+
+- Python standard library only; no type-annotation requirement; comments explain *why*, not *what*.
+- Frontend: vanilla JS (around ES2020); no build tooling; all CSS lives in `style.css`.
+- When you change one README, keep the other language in sync (`README.md` / `README.zh-CN.md`).
 
 ---
 

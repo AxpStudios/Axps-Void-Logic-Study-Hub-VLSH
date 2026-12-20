@@ -16,10 +16,14 @@
 
 - [快速开始](#快速开始)
 - [功能](#功能)
+- [实现原理](#实现原理)
 - [技术栈](#技术栈)
 - [架构](#架构)
+- [数据模型](#数据模型)
+- [运行机制](#运行机制)
 - [安全设计](#安全设计)
 - [三方登录](#三方登录)
+- [开发指南](#开发指南)
 - [测试](#测试)
 - [状态](#状态)
 - [已知限制](#已知限制)
@@ -171,6 +175,79 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 
 ---
 
+## 实现原理
+
+这一节讲每个功能**怎么实现的**：数据怎么存、请求怎么走、什么时候会失效。
+
+### 请求生命周期
+
+```
+浏览器 → fetch('/api/xxx') → serve.py Handler
+  ├─ 解析 path / query / JSON body
+  ├─ _ROUTES[("GET", path)] 或 ("POST", path) 查路由表
+  ├─ 鉴权：_token() 认 Authorization: Bearer 或 ?token=
+  ├─ handler(self, {q, body}) → _ok(**data) / _err(msg, status)
+  └─ _send_compressed()：gzip（≥1KB 且客户端支持）+ ETag/304 + Cache-Control
+```
+
+- 路由表是 `@route(method, path)` 装饰器在 import 时注册的 `_ROUTES` 字典 —— 137 个路由，**不走框架**，直接匹配。
+- 所有响应统一 `{"ok": true, ...}` / `{"ok": false, "error": "..."}`；HTTP 状态码跟着语义走（400/401/403/404/429/502）。
+- 静态文件走 `translate_path` 白名单：`.py` / `.pyc` / `.db` / `.json` 永远拿不到，`realpath` 防路径穿越。
+
+### 账号与登录
+
+- 账号存 `users.json`（DATA_ROOT 下，不在仓库里）。密码 = `sha256(salt + password)` + `hmac.compare_digest` 常数时间比较。
+- 登录成功发 token（内存字典 + 7 天 TTL），请求带 `Authorization: Bearer <token>`。
+- 站长/管理员由 `admins.json` 决定；后台另外要 `X-Admin-Token`（`/api/admin/unlock` 用站长密钥换，内存保存）。
+- GitHub OAuth 走标准授权码流程，首次登录引导自设用户名密码（用户名过敏感词 + 重名检查）。
+
+### 帖子与搜索
+
+- 帖子是 SQLite `posts` 表；回复独立 `replies` 表，`postId` 关联。分类是 24 个固定 id（`forum.py: CATEGORIES`）。
+- 搜索走 **FTS5**：`posts_fts` 存分词后的 `title_t/body_t/tags_t/name_t`（中文按二元切词），命中位置单独计算。
+- 帖子的 `createdAt` 是毫秒；`aiAt` / `aiFingerprint` 用来判断摘要是否作废。
+- 商店置顶/发光是「懒过期」：读的时候才检查 `pinnedUntil` / `glowUntil`，到期自动失效，没有定时任务。
+
+### AI 调用与缓存
+
+- 两个引擎：**GLM**（智谱，免费）和 **DeepSeek**（`deepseek-flash`，赞助/站长）。
+- 选择顺序：用户 `settings.ai_provider` > 全局 `default_provider`；无权限或额度用完自动降级。
+- 调用统一走 `ai_summary.ask_msgs()` / `ask_msgs_stream()`；DeepSeek 带 `reasoning_effort:"none"` + 可选 `deepseek_web_search` 工具。
+- **统一缓存层** `ai_cache(cKey, tool, postId, payload, model, createdAt, expiresAt)`：
+  - 帖子级工具（摘要、出题、闪卡、关键词、相关推荐）的 `cKey` = 工具名 + 帖子 id + 内容指纹 → 帖子一改，指纹变了缓存自动失效。
+  - 其他（变式题、单词例句、仓库摘要）各有独立表/键，TTL 到点自动删。
+  - 命中/未命中写进 `meta` 表（`cache_hit` / `cache_miss`），后台 AI 面板显示命中率。
+- 每个功能按桶限流（`TOOL_RATE_MAX`：quiz 6 / cards 6 / plan 20 / tutor 8 …），赞助用户不限频率。
+- **变式题**：`POST /api/flashcard/variant` 读错题 → GLM 出 JSON（题干/4 选项/答案下标/解析）→ 存 `quiz_bank`（`source_id` 唯一约束），同一错题只生成一次。
+- **AI 出题 / 每日一题**：`_daily_generate_checked()` 生成后过 `_daily_selfcheck()`（选项同质、解析与答案一致、数值核对、选项非占位符……）；连续 3 次不过就退回内置题库。题目按 `(date, grade)` 存 `daily_challenges`。
+- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。
+
+### 学习系统（SM-2）
+
+- 单词卡 `word_cards`、课文卡 `text_cards`、错题卡 `flashcards` 三套表，字段一致（`interval` / `ease_factor` / `reps` / `lapses` / `next_review_at`）。
+- `sm2(interval, ease, reps, quality)`：q<3 重置回 1 天、reps 归 0；`ease_factor` 按 SM-2 公式更新，下限 1.3。
+- 复习一次写 `review_logs`；`due` 判断 `next_review_at <= now`。番茄钟的时长**服务端按 `startedAt` 现算**，客户端改时间没用。
+
+### 赞助与额度
+
+- 赞助记录在 `sponsors`（`total_yuan > 0` 即永久有效），申请记录在 `sponsor_claims`（金额 + 微信交易单号）。
+- 用户提交申请 → 站长得通知 → 核对后「通过」写入 `sponsors` / 「驳回」。
+- 免费版每天：5000 tokens、30 轮对话、联网 10 次（`ai_usage` / `ai_chat_turns` / `ai_web_searches` 分表计天）。
+
+### GitHub 集成
+
+- `github_data.fetch()` 抓用户 + 仓库 + 公开事件 → 6 小时缓存（`data/github_cache.json`）。
+- 仓库摘要卡：`repos()` 取最近 6 个仓库 + README 前 2000 字 → GLM 60 字简介 → 存 `github_cache`，指纹 = 仓库名 + star 数 + 描述，24h TTL。
+
+### 前端（单文件 SPA）
+
+- 所有视图在 `forum.html` 里用 `<section class="view" id="view-xxx">`，`show(view)` 切 `.active` 类。
+- 没有框架：状态放在 `state` 对象，渲染用模板字符串 + `escHtml`，请求统一 `api()`（自动带 token、401 处理）。
+- 液态玻璃：`style.css` 的 `.glass` + `liquid-glass.js` 的 WebGL 折射（拿不到 WebGL2 就降级为普通毛玻璃）。
+- PWA：`service-worker.js` 预缓存静态资源；改 CSS/JS 时要 bump `VERSION` 让浏览器换新。
+
+---
+
 ## 技术栈
 
 | 层 | 技术 |
@@ -243,6 +320,82 @@ VLSH/
 **代码规模：** 后端 19 个文件 / 16,436 行，前端 `forum.html` 11,345 行，
 测试 45 个套件 / 10,147 行。
 
+### 模块职责速查
+
+| 模块 | 行数 | 干什么 |
+|------|------|--------|
+| `serve.py` | ~5,000 | HTTP 服务、路由表（137 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
+| `db.py` | ~4,300 | 所有 SQLite 读写（162 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察 |
+| `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置 |
+| `ai_summary.py` | ~670 | 模型调用层（GLM/DeepSeek）、限流、provider 清单、DeepSeek 联网搜索 |
+| `ai_tools.py` | ~716 | 帖子级工具：出题、复习卡、关键词、相关推荐、翻译、查词、变式题、例句 |
+| `ai_tutor.py` | ~246 | AI Pro+ 对话：系统提示词、苏格拉底模式、历史裁剪、频率限制 |
+| `billing.py` | ~642 | 赞助 / 额度 / 申请审核 / 用量统计 |
+| `oauth.py` | ~315 | GitHub OAuth 授权码流程、回调、绑定 |
+| `github_data.py` | ~317 | GitHub 抓取 + 6h/24h 缓存、仓库摘要 |
+| `attachments.py` | ~319 | 上传保存、类型嗅探、文本附件抽取、临时文件清理 |
+| `forum.py` | ~558 | 帖子 / 回复领域逻辑、24 个分类、标签 |
+| `rag.py` / `web_search.py` | ~247 / ~329 | 站内检索 / 联网检索（固定域名） |
+| `mindmap.py` | ~261 | 帖子结构 → Mermaid 脑图 |
+| `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
+| `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
+| `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,345 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+
+---
+
+## 数据模型
+
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**34 张表**，按用途分：
+
+| 组 | 表 | 用途 |
+|----|----|------|
+| 内容 | `posts` `replies` `reply_votes` `bookmarks` | 帖子 / 回复 / 赞踩 / 收藏 |
+| 帖子搜索 | `posts_fts`（FTS5 虚拟表） | 分词索引，中文按二元切词 |
+| 账号数据 | `points_ledger` `checkins` `badges` `tasks` `balances` `shop_purchases` | 积分流水、签到、徽章、任务、商店 |
+| 学习 | `word_cards` `text_cards` `flashcards` `review_logs` `quiz_bank` | 三套 SRS 卡 + 复习日志 + 变式题库 |
+| 每日一题 | `daily_challenges` `daily_answers` | 按 `(date, grade)` 存题与作答 |
+| AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | 统一缓存、用量、对话、搜索次数 |
+| 赞助 | `subscriptions` `sponsors` `sponsor_claims` | 订阅/赞助记录/申请 |
+| 外部缓存 | `word_cache` `github_cache` | 单词例句 / 仓库摘要（按 key 缓存） |
+| 其它 | `notifications` `meta` `mindmaps` `focus_sessions` … | 通知、键值元数据、脑图、番茄钟 |
+
+**迁移方式**：`CREATE TABLE IF NOT EXISTS` 只建新表；老库缺列由 `_migrate(conn)` 用
+`PRAGMA table_info` 检查后 `ALTER TABLE ADD COLUMN` 补上（如 `ai_cache.expiresAt`、
+`flashcards.variant_of`）。`daily_challenges` 早期没有 `grade` 列，迁移时重建表加了
+`(date, grade)` 复合主键。
+
+**数据目录**：`db.DATA_DIR` 默认 `VLSH/data`；账号库由 `accounts.py` 自动算（仓库上一级的 `data/users.json`），
+搬家只移动目录即可。
+
+---
+
+## 运行机制
+
+### 端口与监听
+
+- 固定 **8921**，`pick_port()` 发现被占用就直接报错退出（frp 指向固定端口）。
+- 同时起两个回环监听：`127.0.0.1:8921` 和 `::1:8921`（`_IPv6LoopbackHTTPServer`，只绑回环，
+  不暴露局域网；拿不到 IPv6 就跳过）。外网入口由 frp 隧道提供。
+
+### 启动流程
+
+1. `launch.py`（各平台脚本都调它）选解释器 → 调 `.start.py` / `serve.py`。
+2. `serve.py`：初始化目录、`db.init()`（建表 + `_migrate`）、加载配置和账号、起 HTTP 线程。
+3. 终端横幅打印访问地址、账号数、AI 配置状态；输入 `stop` 可停止。
+
+### 请求处理
+
+- 每个请求在独立线程里处理（`ThreadingHTTPServer`）。
+- 错误统一 `{ok: false, error}`；服务端 500 会打印 traceback。
+- SSE 流式（`/api/chat/stream`）：`Content-Type: text/event-stream` + `Connection: close`（无 Content-Length，靠关连接结束流）。
+- 缓存头：静态资源带 ETag/304；`forum.html` 走 network-first，其它静态资源由 service-worker 按 `VERSION` 缓存。
+
+### 后台任务
+
+没有定时器。所有「到期」都是**懒过期**：读的时候检查（置顶到期、发光到期、AI 缓存 TTL、admin token 过期）。
+临时上传文件在启动时由 `attachments.sweep_temp()` 清理超过 1 小时的残留。
+
 ---
 
 ## 安全设计
@@ -281,6 +434,51 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 - `baseUrl` 用于反向代理后面的回调地址拼接；留空则用请求的 Host 拼
 - 首次 GitHub 登录会进「补充资料」页自己设用户名和密码（不直接拿 GitHub 昵称建号）
 - 微信 / QQ 登录曾实现过，但需要企业主体 + 备案域名才能拿凭证，所以删掉了
+
+---
+
+## 开发指南
+
+### 常见改动流程
+
+1. **改后端**：在 `serve.py` 加 `@route`，业务逻辑放对应模块（数据放 `db.py`）。
+2. **改前端**：`forum.html`（单文件 SPA）—— 视图用 `<section class="view" id="view-xxx">`，渲染用 `escHtml` 转义。
+3. **改样式**：`style.css`；改了 CSS/JS **必须把 `service-worker.js` 的 `VERSION` 加一**，否则浏览器继续用旧缓存。
+4. **跑测试**：起服务（`ASS_TEST_MODE=1`）后 `python tests/selftest_xxx.py`；改完数据用
+   `python tools/cleanup_test_data.py --apply` 清理测试账号（默认 dry-run，只删已知测试前缀）。
+5. **提交推送**：`python tools/push.py "说明"` —— 自动重试并拦截敏感文件，**不要裸 `git push`**。
+
+### 测试账号约定
+
+测试脚本注册的账号都用固定前缀（`t_` `pol_` `img_` `e2e` `own_` `ui_` `key_` `ow_` `n_` …）。
+清理脚本 `TEST_PREFIXES` 里列了全部前缀 —— **只能按前缀删**，绝不按白名单删账号（真实账号必须保留）。
+
+### 新增一个 AI 工具的套路
+
+1. `ai_tools.py` 写 prompt + 解析函数（如 `variant()` / `word_example()`），输出严格 JSON。
+2. `serve.py` 加路由：登录 → 能力检查 → 限流（`rate_limited_tool`）→ 调模型 → 写缓存。
+3. 缓存：帖子级用 `ai_cache`（key 带内容指纹）；独立的用专表（`quiz_bank` / `word_cache` / `github_cache`）。
+4. `forum.html` 加 UI + `api('/api/...')` 调用；改完 bump service-worker `VERSION`。
+5. 加测试（`tests/selftest_*.py`），跑 `cleanup_test_data.py --apply`。
+
+### 目录约定
+
+| 目录 | 是否进仓库 | 说明 |
+|------|-----------|------|
+| `data/` | 否（git 忽略） | `forum.db`、`oauth.json`、`github_cache.json` |
+| `uploads/` | 否 | 用户上传的图片/视频/附件 |
+| `VLSH/../ai_config.json` | 否 | AI Key（在项目上一级，永不提交） |
+| `admins.json` | 否 | 管理员名单 |
+| `assets/` | 是 | 图标（favicon、PWA 图标等） |
+| `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
+| `tests/` | 是 | 45 个自测套件（共 10,147 行） |
+| `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
+
+### 代码风格
+
+- Python 只用标准库；无类型注解要求；中文注释解释「为什么」，不是「是什么」。
+- 前端：原生 JS，ES2020 左右；不引构建工具；CSS 全部在 `style.css`。
+- 改完一处别忘同步「英文 README」（`README.md`）和「中文 README」（`README.zh-CN.md`）。
 
 ---
 
