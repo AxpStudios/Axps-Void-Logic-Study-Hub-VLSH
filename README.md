@@ -155,7 +155,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Third-party login | GitHub OAuth; first login asks you to set your own username and password |
 | Solved marker | When the asker accepts an answer, the title gets a green `[Solved]` badge |
 | GitHub | Bind a GitHub account on your profile to show repos / stars / commit heatmap; repo summary cards use GLM for a one-line description, cached 24h and regenerated only when stars/description change |
-| Liquid glass | Real `backdrop-filter` frosted glass, performance-tuned; **from a small script XG sent** (see [Credits](#credits)) |
+| Liquid glass | Real `backdrop-filter` frosted glass, performance-tuned; **from an HTML file XG provided** (see [Credits](#credits)) |
 | Themes | Light / dark / follow-system |
 | Layouts | Three responsive tiers (desktop / tablet / phone) |
 | Accessibility | Keyboard shortcuts, focus rings, `prefers-reduced-motion` |
@@ -540,9 +540,8 @@ public service, you have to publish your changes.
 
 ### Liquid Glass
 
-VLSH's "liquid glass" effect is **adapted from a small script XG sent to the
-author directly** — not from the Void-Craft-Launcher (VCL) project. Thanks to XG
-for sharing it.
+VLSH's "liquid glass" effect is **adapted from an HTML file XG provided** —
+not from the Void-Craft-Launcher (VCL) project. Thanks to XG for sharing it.
 
 Taken from the original:
 

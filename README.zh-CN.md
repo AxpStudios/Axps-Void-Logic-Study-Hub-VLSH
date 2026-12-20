@@ -155,7 +155,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 三方登录 | GitHub OAuth，首次登录让你自己设用户名和密码 |
 | 已解决标记 | 提问帖被采纳后标题加绿色 `[已解决]` |
 | GitHub 集成 | 个人主页绑定 GitHub，显示仓库/星星/提交热力图；仓库摘要卡用 GLM 生成一句话简介，缓存 24h，star/描述变了才重新生成 |
-| 液态玻璃 | 真实 `backdrop-filter` 毛玻璃，针对性能调优；**来自 XG 发的小文件**（见[致谢](#致谢)） |
+| 液态玻璃 | 真实 `backdrop-filter` 毛玻璃，针对性能调优；**来自 XG 提供的 HTML 文件**（见[致谢](#致谢)） |
 | 主题 | 浅色 / 深色 / 跟随系统 |
 | 响应式 | 三档布局（桌面 / 平板 / 手机） |
 | 无障碍 | 键盘快捷键、焦点环、`prefers-reduced-motion` |
@@ -535,7 +535,7 @@ python tools/cleanup_test_data.py --apply   # 清理测试账号（默认 dry-ru
 
 ### 液态玻璃 / Liquid Glass
 
-本项目的「液态玻璃」效果**基于 XG 直接发给作者的一个小文件改写**，
+本项目的「液态玻璃」效果**基于 XG 提供的 HTML 文件改写**，
 不是来自 Void-Craft-Launcher（VCL）项目。感谢 XG 的分享。
 
 具体沿用了原实现的这几部分：
