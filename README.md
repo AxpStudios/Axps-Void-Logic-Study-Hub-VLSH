@@ -77,7 +77,8 @@ copy ai_config.example.json ..\ai_config.json
 | `enabled` | Master switch for all AI features |
 | `default_provider` | `glm` (free) or `deepseek` (sponsors only) |
 | `api_key` / `base_url` / `models` / `timeout` | Zhipu GLM |
-| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek (`deepseek-flash`) |
+| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek (`deepseek-flash`, native image input supported) |
+| `vision_provider` / `glm_vision_model` | Image vision route: `deepseek` (default, native DeepSeek vision) or `glm` with `glm_vision_model`, e.g. `glm-4.6v-flash` |
 | `max_chars` | Max characters of post body sent to the AI |
 
 API keys are **never** sent to the browser — the admin panel only sees a masked hint like `abcd****wxyz`.
@@ -227,7 +228,7 @@ browser → fetch('/api/xxx') → serve.py Handler
 - Per-feature rate buckets (`TOOL_RATE_MAX`: quiz 6 / cards 6 / plan 20 / tutor 8 …); sponsors are unlimited.
 - **Variant questions**: `POST /api/flashcard/variant` reads the mistake → GLM returns JSON (question / 4 options / answer index / explanation) → stored in `quiz_bank` (unique per `source_id`), generated once.
 - **Daily / quiz generation**: `_daily_generate_checked()` runs `_daily_selfcheck()` (homogeneous options, explanation matches answer, numeric check, no placeholder options…); after 3 failures it falls back to the built-in bank. Stored by `(date, grade)` in `daily_challenges`.
-- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time). Supports **chat file uploads** (up to 3 files per message, 8 MB each): text/code, PDF, DOCX, XLSX, PPTX and common images; uploaded via `/api/upload/file` with `X-Purpose: chat`; text/documents are extracted by `doc_extract.py` as untrusted study material; legacy `.doc/.xls/.ppt` return a save-as hint; images are shown as attachment cards (text-only models ask the user to describe their contents).
+- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time). Supports **chat file uploads** (up to 3 files per message, 8 MB each): text/code, PDF, DOCX, XLSX, PPTX and common images; uploaded via `/api/upload/file` with `X-Purpose: chat`; text/documents are extracted by `doc_extract.py` as untrusted study material; legacy `.doc/.xls/.ppt` return a save-as hint; images use **DeepSeek deepseek-flash native vision by default** (`vision_provider=deepseek`, requires DeepSeek key and sponsor/owner access); text-only GLM models never receive image blocks. Admins may configure a GLM vision model (e.g. `glm-4.6v-flash`); without vision access, the user is asked to describe the image.
 
 ### AI learner profile / today's picks
 
@@ -370,8 +371,8 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 21 backend files / 18,338 lines, `forum.html` 11,908 lines,
-49 test suites / 10,486 lines (`tests/`).
+**Code size:** 21 backend files / 18,570 lines, `forum.html` 11,925 lines,
+49 test suites / 10,498 lines (`tests/`).
 
 ### Module reference
 
@@ -393,7 +394,7 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
 | `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,908 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,925 / — / — | Frontend SPA + styles + liquid-glass WebGL |
 
 ---
 
@@ -542,7 +543,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons, …) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 49 self-test suites (10,486 lines total) |
+| `tests/` | Yes | 49 self-test suites (10,498 lines total) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style

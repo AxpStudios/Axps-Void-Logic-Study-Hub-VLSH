@@ -42,6 +42,18 @@ try:
             check("validator allows "+ext,False,ex)
     prompt=ca.prompt_with_context("请总结",ctx);check("prompt marks untrusted data","不可信数据" in prompt and "请总结" in prompt,prompt)
     check("history attachment context", "hello world" in ca.history_with_attachments([{"role":"user","content":"看这个","attachments":good}],tmp)[0]["content"])
+    # image modality: image_url data block only when with_images=True
+    try:
+        from PIL import Image
+        imgname="e"*24+".bin"
+        Image.new("RGB",(8,8),(255,0,0)).save(os.path.join(tmp,imgname),"PNG")
+        imgf={"name":imgname,"orig":"red.png","ext":".png","size":os.path.getsize(os.path.join(tmp,imgname))}
+        vmsgs=ca.build_messages([],"什么颜色",tmp,[imgf],with_images=True)
+        check("vision message contains image_url block", any(isinstance(m.get("content"),list) and any(b.get("type")=="image_url" for b in m["content"]) for m in vmsgs),vmsgs)
+        tmsgs=ca.build_messages([],"什么颜色",tmp,[imgf],with_images=False)
+        check("text-only mode sends string content", isinstance(tmsgs[-1].get("content"),str) and "image_url" not in str(tmsgs[-1].get("content")),tmsgs)
+    except Exception as e:
+        check("image modality check",False,repr(e))
     os.remove(os.path.join(tmp,name));open(os.path.join(tmp,"b"*24+".bin"),"wb").write(b"")
     try:ca.validate_meta([{"name":"b"*24+".bin","orig":"empty.txt"}],tmp);check("reject empty file",False)
     except ValueError:pass

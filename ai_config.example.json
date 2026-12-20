@@ -19,6 +19,8 @@
   "_ds_api_key": "去 https://platform.deepseek.com/ 申请",
   "ds_api_key": "",
   "ds_timeout": 60,
+  "vision_provider": "deepseek",
+  "glm_vision_model": "",
 
   "_max_chars": "喂给 AI 的帖子正文最多取多少字符",
   "max_chars": 6000

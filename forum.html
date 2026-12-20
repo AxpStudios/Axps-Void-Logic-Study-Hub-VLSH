@@ -1774,6 +1774,19 @@ vague | adj. 模糊的"></textarea>
             <div class="s" id="dsKeyHint" style="padding-top:9px">—</div>
           </div>
         </div>
+        <div class="row2">
+          <div class="field">
+            <label>图片视觉（上传图片时用哪个模型）</label>
+            <select id="visionProviderSel">
+              <option value="deepseek">DeepSeek deepseek-flash（原生多模态）</option>
+              <option value="glm">智谱 GLM 视觉模型</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>GLM 视觉模型名（可选，如 glm-4.6v-flash）</label>
+            <input id="glmVisionModelInput" type="text" placeholder="如有则启用；留空则 GLM 不识别图片">
+          </div>
+        </div>
         <div class="msg" id="dsMsg" style="text-align:left"></div>
         <div class="toolbar-row" style="justify-content:flex-end">
           <button class="btn btn-sm btn-danger" id="btnDsClearKey">清除 Key</button>
@@ -8507,6 +8520,8 @@ vague | adj. 模糊的"></textarea>
     // DeepSeek（赞助档）：单独一套 key，各查各的
     const dsProv = (r.providers || []).find(p => p.id === 'deepseek') || {};
     $('dsModelInput').value = dsProv.model || 'deepseek-flash';
+    if ($('visionProviderSel')) $('visionProviderSel').value = r.vision_provider || 'deepseek';
+    if ($('glmVisionModelInput')) $('glmVisionModelInput').value = r.glm_vision_model || '';
     $('dsKeyHint').textContent = dsProv.available
       ? '已配置（可用）'
       : '尚未配置';
@@ -8537,6 +8552,8 @@ vague | adj. 模糊的"></textarea>
     const msg = $('dsMsg');
     msg.classList.remove('ok');
     const body = { ds_model: $('dsModelInput').value.trim() || 'deepseek-flash' };
+    if ($('visionProviderSel')) body.vision_provider = $('visionProviderSel').value || 'deepseek';
+    if ($('glmVisionModelInput')) body.glm_vision_model = ($('glmVisionModelInput').value || '').trim();
     const key = $('dsKeyInput').value.trim();
     if (key) body.ds_api_key = key;
     const r = await adminApi('/api/admin/ai', { method: 'POST', body });

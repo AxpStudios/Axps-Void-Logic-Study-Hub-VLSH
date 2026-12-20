@@ -77,7 +77,8 @@ copy ai_config.example.json ..\ai_config.json
 | `enabled` | 所有 AI 功能的总开关 |
 | `default_provider` | `glm`（免费）或 `deepseek`（需赞助） |
 | `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM |
-| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`） |
+| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`，原生支持图片输入） |
+| `vision_provider` / `glm_vision_model` | 图片视觉路由：`deepseek`（默认，DeepSeek 原生视觉）或 `glm`（配 `glm_vision_model`，如 `glm-4.6v-flash`） |
 | `max_chars` | 喂给 AI 的帖子正文上限 |
 
 API Key 永远不会下发到浏览器 —— 后台只看到 `abcd****wxyz` 的脱敏提示。
@@ -227,7 +228,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 - 每个功能按桶限流（`TOOL_RATE_MAX`：quiz 6 / cards 6 / plan 20 / tutor 8 …），赞助用户不限频率。
 - **变式题**：`POST /api/flashcard/variant` 读错题 → GLM 出 JSON（题干/4 选项/答案下标/解析）→ 存 `quiz_bank`（`source_id` 唯一约束），同一错题只生成一次。
 - **AI 出题 / 每日一题**：`_daily_generate_checked()` 生成后过 `_daily_selfcheck()`（选项同质、解析与答案一致、数值核对、选项非占位符……）；连续 3 次不过就退回内置题库。题目按 `(date, grade)` 存 `daily_challenges`。
-- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。支持**对话文件上传**（一条消息最多 3 个、每个 ≤ 8 MB）：文本/代码、PDF、DOCX、XLSX、PPTX 和常见图片；上传走 `/api/upload/file`（`X-Purpose: chat`），文本/文档由 `doc_extract.py` 提取后作为不可信资料交给模型；旧版 `.doc/.xls/.ppt` 会提示另存为新格式；图片显示卡片预览（当前模型不支持视觉识别时需用户补文字）。
+- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。支持**对话文件上传**（一条消息最多 3 个、每个 ≤ 8 MB）：文本/代码、PDF、DOCX、XLSX、PPTX 和常见图片；上传走 `/api/upload/file`（`X-Purpose: chat`），文本/文档由 `doc_extract.py` 提取后作为不可信资料交给模型；旧版 `.doc/.xls/.ppt` 会提示另存为新格式。图片默认交给 **DeepSeek deepseek-flash 的原生视觉**（`vision_provider=deepseek`，需 DeepSeek Key 且有赞助/站长权限）；纯文本 GLM 模型不会收到图片块。站长也可在 AI 设置配置 GLM 视觉模型（如 `glm-4.6v-flash`）；没有视觉权限时只能文字描述。
 
 ### AI 学习画像 / 今日推荐
 
@@ -370,8 +371,8 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 21 个文件 / 18,338 行，前端 `forum.html` 11,908 行，
-测试 49 个套件 / 10,486 行（`tests/`）。
+**代码规模：** 后端 21 个文件 / 18,570 行，前端 `forum.html` 11,925 行，
+测试 49 个套件 / 10,498 行（`tests/`）。
 
 ### 模块职责速查
 
@@ -393,7 +394,7 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,908 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,925 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
 
 ---
 
@@ -540,7 +541,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `admins.json` | 否 | 管理员名单 |
 | `assets/` | 是 | 图标（favicon、PWA 图标等） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
-| `tests/` | 是 | 49 个自测套件（共 10,486 行） |
+| `tests/` | 是 | 49 个自测套件（共 10,498 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
 
 ### 代码风格

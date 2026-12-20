@@ -227,6 +227,39 @@ def save_image(raw):
     return name, None
 
 
+def _has_chat_images(atts):
+    return any((f.get("ext") or "").lower() in chat_att.dx.IMAGE_EXT for f in (atts or []))
+
+
+def _vision_route(app, u, atts, ws_on=False, want=None):
+    """返回 (provider_for_messages, use_images, note)。
+
+    图片走视觉模型：默认 DeepSeek deepseek-flash（原生多模态），需站长配置 DeepSeek Key，
+    且用户有付费/站长资格（与正常 DeepSeek 权限一致）；否则若配置了 GLM 视觉模型则用它，
+    再否则不发送 image_url 块，避免把图片块发给纯文本 GLM 导致 1210。
+    """
+    if not _has_chat_images(atts):
+        return want, False, ""
+    cfg = ai.load_config()
+    vp = (cfg.get("vision_provider") or "deepseek").strip().lower()
+    if ws_on or want == "deepseek" or vp == "deepseek":
+        # 与普通 DeepSeek 开关同样的付费权限；免费用户若没有 DeepSeek 权限，尝试 GLM 视觉模型
+        can_ds = bool(ai.is_configured("deepseek")) and bool(billing.is_active(u.get("id")))
+        if can_ds:
+            ok_ds, why_ds = billing.can_use_deepseek(u.get("id"))
+            if ok_ds:
+                return "deepseek", True, ""
+        gm = (cfg.get("glm_vision_model") or "").strip()
+        if gm and ai.is_configured("glm"):
+            return "glm_vision", True, "图片已交给 GLM 视觉模型识别"
+        return want, False, "当前账号/模型不能使用 DeepSeek 视觉（需赞助或站长且今日额度可用）；请用文字描述图片，或联系站长配置 GLM 视觉模型"
+    # 显式选择了 GLM 视觉
+    gm = (cfg.get("glm_vision_model") or "").strip()
+    if gm:
+        return "glm_vision", True, "图片已交给 GLM 视觉模型识别"
+    return want, False, "当前 GLM 文本模型不支持图片识别；请在后台配置 GLM 视觉模型（如 glm-4.6v-flash），或使用 DeepSeek 视觉"
+
+
 def _chat_attachments(body, u, upload_dir=None):
     """校验当前用户上传的对话附件并返回 (atts, error)。"""
     raw = body.get("attachments") or body.get("files") or []
@@ -1923,6 +1956,8 @@ def h_GET_api_ai_status(app, ctx):
         default_provider=default,
         my_provider=mine or default,
         inherited=not bool(mine),
+        vision_provider=cfg.get("vision_provider") or "deepseek",
+        glm_vision_model=cfg.get("glm_vision_model") or "",
         providers=provs,
     )
 
@@ -3597,12 +3632,20 @@ def h_POST_api_chat_send(app, ctx):
     if ws_err:
         return app._err(ws_err, 429)
 
+    base_provider = app._chat_provider(u, web_search=ws_on)
+    vision_provider, use_images, vision_note = _vision_route(app, u, atts, ws_on=ws_on, want=base_provider)
+    if _has_chat_images(atts) and not use_images:
+        # 没有视觉模型时，不能把图片块丢给文本模型（GLM 返回 1210），仍允许用户以文字补充
+        if text.strip():
+            vision_note = vision_note or "图片未自动识别"
+        else:
+            return app._err(vision_note or "当前模型不支持图片识别，请补充文字问题")
     msgs = chat_att.build_messages(history, text, UPLOAD_DIR, atts,
-                                   socratic=bool(body.get("socratic")))
+                                   socratic=bool(body.get("socratic")),
+                                   with_images=use_images)
     ok, out, meta = ai.ask_msgs(msgs, api_key=None, max_tokens=tutor.MAX_TOKENS,
                                 temperature=tutor.TEMPERATURE, retries=1,
-                                provider=app._chat_provider(u, web_search=ws_on),
-                                web_search=ws_on)
+                                provider=vision_provider, web_search=ws_on)
     if ok:
         out = tutor.clean_reply(out)
     if not ok:
@@ -3723,13 +3766,29 @@ def h_POST_api_chat_stream(app, ctx):
         sse({"notice": "；".join(notes)})
 
     try:
-        msgs = chat_att.build_messages(history, text, UPLOAD_DIR, atts,
-                                       socratic=bool(body.get("socratic")))
+        base_provider = app._chat_provider(u, web_search=ws_on)
+        vision_provider, use_images, vision_note = _vision_route(app, u, atts, ws_on=ws_on, want=base_provider)
+        if _has_chat_images(atts) and not use_images:
+            if not text.strip():
+                failed = vision_note or "当前模型不支持图片识别，请补充文字问题"
+                sse({"error": failed})
+                msgs = []
+            else:
+                msgs = chat_att.build_messages(history, text, UPLOAD_DIR, atts,
+                                               socratic=bool(body.get("socratic")), with_images=False)
+            use_images = False
+        else:
+            msgs = chat_att.build_messages(history, text, UPLOAD_DIR, atts,
+                                           socratic=bool(body.get("socratic")), with_images=use_images)
+        if failed:
+            msgs = []
+        if vision_note:
+            notice = (notice + "；" + vision_note) if notice else vision_note
         for kind, piece in ai.ask_msgs_stream(
                 msgs,
                 max_tokens=tutor.MAX_TOKENS,
                 temperature=tutor.TEMPERATURE,
-                provider=app._chat_provider(u, web_search=ws_on),
+                provider=vision_provider,
                 web_search=ws_on):
             if kind == "text":
                 collected.append(piece)
@@ -4268,6 +4327,16 @@ def h_POST_api_admin_ai(app, ctx):
         cfg["api_key"] = key
     if "enabled" in body:
         cfg["enabled"] = bool(body["enabled"])
+    if "glm_vision_model" in body:
+        gm = str(body.get("glm_vision_model") or "").strip()
+        if len(gm) > 60 or any(c.isspace() for c in gm):
+            return app._err("GLM 视觉模型名格式不对")
+        cfg["glm_vision_model"] = gm
+    if "vision_provider" in body:
+        vp = str(body.get("vision_provider") or "").strip().lower()
+        if vp not in ("deepseek", "glm"):
+            return app._err("视觉提供方只能是 deepseek 或 glm")
+        cfg["vision_provider"] = vp
     if body.get("models"):
         ms = body["models"]
         if isinstance(ms, str):

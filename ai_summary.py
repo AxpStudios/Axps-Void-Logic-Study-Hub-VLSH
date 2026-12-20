@@ -43,6 +43,10 @@ DEFAULT_CONFIG = {
     "ds_model": "deepseek-flash",
     "ds_api_key": "",
     "ds_timeout": 60,
+    # 视觉输入：deepseek = 带图片时自动调用 deepseek-flash 原生多模态；空/glm = 文本模型，不发送图片块
+    "vision_provider": "deepseek",
+    # GLM 侧的视觉模型（用户明确选择 GLM 视觉时可配置，如 glm-4.6v-flash）；空 = 不启用视觉
+    "glm_vision_model": "",
 
     "max_chars": 6000,          # 送给模型的正文上限，超长截断
 }
@@ -70,7 +74,7 @@ def save_config(cfg):
     """只落盘配置里允许出现的键，避免把别的东西写进去"""
     keys = ("enabled", "default_provider", "base_url", "models", "api_key",
             "timeout", "ds_base_url", "ds_model", "ds_api_key", "ds_timeout",
-            "max_chars")
+            "max_chars", "vision_provider", "glm_vision_model")
     out = {k: cfg[k] for k in keys if k in cfg}
     parent = os.path.dirname(AI_CONFIG_FILE)
     if parent:
@@ -281,9 +285,9 @@ def ask(system_prompt, user_content, api_key=None, retries=1,
         provider=provider)
 
 
-def _ask_glm(cfg, messages, key, retries, max_tokens, temperature):
+def _ask_glm(cfg, messages, key, retries, max_tokens, temperature, models_override=None):
     """云端智谱 GLM。原逻辑保持不变。"""
-    models = cfg.get("models") or ["glm-4-flash"]
+    models = models_override or cfg.get("models") or ["glm-4-flash"]
     if isinstance(models, str):
         models = [models]
     timeout = int(cfg.get("timeout") or 45)
@@ -418,6 +422,16 @@ def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature,
     return False, last_err or "调用失败", None
 
 
+def messages_have_image(messages):
+    for m in (messages or []):
+        c = m.get("content")
+        if isinstance(c, list):
+            for b in c:
+                if isinstance(b, dict) and b.get("type") in ("image_url", "image", "input_image"):
+                    return True
+    return False
+
+
 def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
              provider=None, web_search=False):
     """
@@ -441,8 +455,16 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
         return False, "AI 功能未启用", None
 
     want = (provider or cfg.get("default_provider") or "glm").strip().lower()
-    if want not in ("glm", "deepseek"):
+    if want not in ("glm", "deepseek", "glm_vision"):
         want = "glm"
+
+    # ---- 智谱视觉模型（图片输入）：固定使用 glm_vision_model，不回退文本模型
+    if want == "glm_vision":
+        gm = (cfg.get("glm_vision_model") or "").strip()
+        key = (api_key or cfg.get("api_key") or "").strip()
+        if not gm or not key:
+            return False, "未配置 GLM 视觉模型", None
+        return _ask_glm(cfg, messages, key, retries, max_tokens, temperature, models_override=[gm])
 
     # ---- DeepSeek 云端（月租档）
     if want == "deepseek":
@@ -464,11 +486,19 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
                                        web_search=web_search)
         if ok:
             return True, text, meta
-        # DeepSeek 挂了就降级到免费的智谱，别让月租用户白白失败
-        if not glm_key:
-            return False, text, meta
-        ok2, text2, meta2 = _ask_glm(cfg, messages, glm_key, retries,
-                                     max_tokens, temperature)
+        # DeepSeek 挂了就降级到免费的智谱，别让月租用户白白失败。
+        # 但视觉请求不能退回纯文本 GLM（会把 image_url 块当非法参数 1210）；只有配置了 GLM 视觉模型才降级。
+        if messages_have_image(messages):
+            gm = (cfg.get("glm_vision_model") or "").strip()
+            if not glm_key or not gm:
+                return False, text, meta
+            ok2, text2, meta2 = _ask_glm(cfg, messages, glm_key, retries,
+                                         max_tokens, temperature, models_override=[gm])
+        else:
+            if not glm_key:
+                return False, text, meta
+            ok2, text2, meta2 = _ask_glm(cfg, messages, glm_key, retries,
+                                         max_tokens, temperature)
         if ok2 and meta2:
             meta2 = dict(meta2)
             meta2["fallback_from"] = "deepseek"
@@ -608,8 +638,18 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
         return
 
     want = (provider or cfg.get("default_provider") or "glm").strip().lower()
-    if want not in ("glm", "deepseek"):
+    if want not in ("glm", "deepseek", "glm_vision"):
         want = "glm"
+
+    if want == "glm_vision":
+        gm = (cfg.get("glm_vision_model") or "").strip()
+        key = (cfg.get("api_key") or "").strip()
+        if not gm or not key:
+            yield ("error", "未配置 GLM 视觉模型"); return
+        for kind, piece in _stream_openai(cfg.get("base_url") or DEFAULT_CONFIG["base_url"], gm, key,
+                                          messages, max_tokens, temperature, int(cfg.get("timeout") or 45)):
+            yield (kind, piece)
+        yield ("done", {"provider": "glm_vision", "fallback": False}); return
 
     if want == "deepseek":
         ds_key = (cfg.get("ds_api_key") or "").strip()
@@ -629,10 +669,23 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
         if got_text:
             yield ("done", {"provider": "deepseek", "fallback": False})
             return
-        # DeepSeek 失败：退回免费的智谱，别让月租用户白白失败
+        # DeepSeek 失败：退回免费的智谱，别让月租用户白白失败。
+        # 视觉请求不能降级到纯文本 GLM；只有配置了 glm_vision_model 才用视觉 GLM 降级。
         glm_key = (cfg.get("api_key") or "").strip()
+        has_img = messages_have_image(messages)
+        gm = (cfg.get("glm_vision_model") or "").strip()
+        if has_img and (not glm_key or not gm):
+            yield ("error", err or "DeepSeek 视觉服务不可用")
+            return
         if not glm_key:
             yield ("error", err or "DeepSeek 不可用")
+            return
+        if has_img:
+            yield ("notice", "DeepSeek 视觉不可用，已切到 GLM 视觉模型")
+            for kind, piece in _stream_openai(cfg.get("base_url") or DEFAULT_CONFIG["base_url"], gm, glm_key,
+                                              messages, max_tokens, temperature, int(cfg.get("timeout") or 45)):
+                yield (kind, piece)
+            yield ("done", {"provider": "glm_vision", "fallback": True, "fallback_reason": err})
             return
         yield ("notice", "DeepSeek 不可用，已切到免费模型")
         for kind, piece in _stream_glm(cfg, messages, glm_key,
