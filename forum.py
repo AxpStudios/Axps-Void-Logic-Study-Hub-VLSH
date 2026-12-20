@@ -410,6 +410,10 @@ def update_post(pid, uid, role=None, title=None, body=None, category=None, tags=
             patch["locked"] = bool(locked)
     patch["updatedAt"] = now_ms()
     db.update_post_row(pid, patch)
+    # 标题/正文/标签变了：旧知识点和 AI 缓存作废，重新生成。
+    if any(k in patch for k in ("title", "body", "tags")):
+        db.post_concepts_drop(pid)
+        db.ai_cache_drop_post(pid)
     return get_post(pid), None
 
 
@@ -420,6 +424,8 @@ def delete_post(pid, uid, role=None):
         return False, "帖子不存在"
     if p["uid"] != uid and not is_admin:
         return False, "无权删除"
+    db.post_concepts_drop(pid)
+    db.ai_cache_drop_post(pid)
     db.delete_post_row(pid)      # 外键级联删留言
     return True, None
 
@@ -520,6 +526,8 @@ def purge_forbidden():
         ok, hit = cp.check_text(p.get("title", ""), p.get("body", ""), p.get("tags", []))
         if not ok:
             removed_posts.append({"id": pid, "title": p.get("title", ""), "hit": hit})
+            db.post_concepts_drop(pid)
+            db.ai_cache_drop_post(pid)
             db.delete_post_row(pid)
             continue
         for r in db.list_replies(pid):

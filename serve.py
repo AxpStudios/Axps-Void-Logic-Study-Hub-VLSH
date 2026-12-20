@@ -815,7 +815,7 @@ def _daily_generate(date_str, _attempt=0, grade=""):
                    + "\n".join("· " + t for t in _recent) + "\n")
     prompt += "\n今天是 %s，请出一道和上面都不同的题。\n" % date_str
 
-    ok, text, _meta = ai.ask(prompt, "请出题。", api_key=None, max_tokens=800)
+    ok, text, _meta = ai.ask(prompt, "请出题。", api_key=None, max_tokens=800, retries=0)
     if not ok:
         raise RuntimeError(str(text)[:100])
     obj = _parse_json_loose(text)
@@ -953,20 +953,18 @@ def _daily_generate_checked(date_str, tries=3, grade=""):
     grade: 学龄段（见 db.DAILY_GRADES）。
     """
     last = ""
-    for i in range(tries):
+    for i in range(max(1, min(2, tries))):
         try:
             obj = _daily_generate(date_str, _attempt=i, grade=grade)
         except Exception as e:
             last = str(e)[:120]
-            continue
-        ok, why = _daily_selfcheck(obj)
-        if ok:
-            if i > 0:
-                print("   [daily] 第 %d 次重试通过（%s %s）" % (i + 1, date_str, grade or "-"),
-                      flush=True)
-            return obj
-        last = why
-        print("   [daily] 第 %d 次自检不过：%s" % (i + 1, why), flush=True)
+        else:
+            ok, why = _daily_selfcheck(obj)
+            if ok:
+                return obj
+            last = why
+        if i == 0:
+            time.sleep(0.25)
     raise RuntimeError("出题自检连续失败：" + (last or "未知"))
 
 
@@ -1343,7 +1341,19 @@ def h_GET_api_me_ai_profile(app, ctx):
     uid = u["id"]
     day = _dt.date.today().isoformat()
     period = "day:" + day
-    stats = db_mod.profile_stats(uid)
+    day_data = db_mod.profile_daily_cached(uid, day)
+    day_data = (day_data or {}).get("data") or {}
+    if "stats" not in day_data:
+        stats = db_mod.profile_stats(uid)
+        today_rec = []
+        if stats.get("flash_due", 0) > 0:
+            today_rec.append({"kind": "review", "text": "复习 %d 张闪卡" % stats["flash_due"],
+                              "count": stats["flash_due"]})
+        today_rec += [{"kind": "variant", "text": "做 1 道变式题", "count": 1},
+                      {"kind": "post", "text": "看 1 篇相关帖", "count": 1}]
+        day_data = {"stats": stats, "today": today_rec}
+        db_mod.profile_daily_put(uid, day, day_data)
+    stats, today_rec = day_data["stats"], day_data["today"]
     cached = db_mod.user_profile_get(uid, period)
     aip = None
     if cached:
@@ -1351,22 +1361,17 @@ def h_GET_api_me_ai_profile(app, ctx):
     else:
         cfg = ai.load_config()
         if cfg.get("enabled") and ai.is_configured("glm"):
-            limited, wait = ai.rate_limited_tool(uid, "profile")
+            limited, wait = ai.check_tool_limit(uid, "profile_review")
             if not limited:
                 try:
                     ok, res = ai_tools.profile_review(stats, provider="glm")
                     if ok:
+                        ai.rate_limited_tool(uid, "profile_review")
                         aip = res
                         db_mod.user_profile_put(uid, period, res)
                 except Exception:
                     traceback.print_exc()
     # 今日推荐：待复习数、变式题、相关帖
-    today_rec = []
-    if stats.get("flash_due", 0) > 0:
-        today_rec.append({"kind": "review", "text": "复习 %d 张闪卡" % stats["flash_due"],
-                          "count": stats["flash_due"]})
-    today_rec.append({"kind": "variant", "text": "做 1 道变式题", "count": 1})
-    today_rec.append({"kind": "post", "text": "看 1 篇相关帖", "count": 1})
     return app._ok(stats=stats, ai=aip, today=today_rec, cached=bool(cached))
 
 
@@ -1379,12 +1384,18 @@ def h_POST_api_me_ai_profile_refresh(app, ctx):
     import datetime as _dt
     uid = u["id"]
     period = "day:" + _dt.date.today().isoformat()
-    stats = db_mod.profile_stats(uid)
     if not ai.load_config().get("enabled") or not ai.is_configured("glm"):
         return app._err("AI 功能未启用或没配置 Key", 503)
-    limited, wait = ai.rate_limited_tool(uid, "profile")
+    limited, wait = ai.check_tool_limit(uid, "profile_review")
     if limited:
         return app._err("调用太频繁，请 %d 秒后再试" % wait, 429)
+    # 普通用户每天 2 次，站长/赞助用户放宽为 10 次；先检查再扣，失败不计次。
+    quota = 10 if billing.is_active(uid) else 2
+    okq, used = db_mod.profile_quota_take(uid, _dt.date.today().isoformat(), quota)
+    if not okq:
+        return app._err("今日画像刷新次数已用完（每天 %d 次）" % quota, 429)
+    ai.rate_limited_tool(uid, "profile_review")
+    stats = db_mod.profile_stats(uid)
     try:
         ok, res = ai_tools.profile_review(stats, provider="glm")
     except Exception:
@@ -1415,7 +1426,7 @@ def h_POST_api_quiz_generate(app, ctx):
     if not ai.load_config().get("enabled"):
         return app._err("AI 功能未启用", 503)
     uid = u["id"]
-    topic = (body.get("topic") or "").strip()[:80]
+    topic = (body.get("topic") or "").strip()[:80] if isinstance(body.get("topic"), str) else ""
     count = body.get("count") or 5
     try:
         count = max(3, min(10, int(count)))
@@ -1442,21 +1453,29 @@ def h_POST_api_quiz_generate(app, ctx):
     cached = db_mod.ai_cache_get(ckey)
     if cached:
         d = cached.get("data") or {}
-        return app._ok(questions=d.get("questions") or [], cached=True,
+        # 返回前去掉答案和解析；答案只留在服务端缓存里，提交批改时读取。
+        safe = [{k: q.get(k) for k in ("question", "options")} for q in (d.get("questions") or [])]
+        return app._ok(questions=safe, cached=True,
                        topic=topic, model=cached.get("model", ""))
     # 只用有正确选项的题（bank 里的）作为已有题
     good = [e for e in existing if e.get("options") and e.get("source") == "bank"]
-    limited, wait = ai.rate_limited_tool(uid, "paper")
+    limited, wait = ai.rate_limited_tool(uid, "paper_questions")
     if limited:
         return app._err("调用太频繁，请 %d 秒后再试" % wait, 429)
+    if not ai.is_configured("glm"):
+        return app._err("站长还没配置 AI Key", 503)
     try:
         ok, res = ai_tools.paper_questions(topic, good, count=count,
-                                           level=body.get("level") or "",
+                                           level=str(body.get("level") or "")[:20],
                                            provider="glm")
     except Exception:
         traceback.print_exc()
         return app._err("AI 调用出错", 502)
     if not ok:
+        fallback_qs = [{k: q.get(k) for k in ("question", "options")} for q in good[:count]]
+        if fallback_qs:
+            return app._ok(questions=fallback_qs, fallback=True,
+                           note="AI 暂不可用，先练已有错题")
         return app._err(str(res) or "生成失败", 502)
     qs = res.get("questions") or []
     # 合并：本地已有 + AI 补题，最多 count 题
@@ -1479,7 +1498,8 @@ def h_POST_api_quiz_generate(app, ctx):
                             model=res.get("model", ""), ttl_seconds=86400)
     except Exception:
         pass
-    return app._ok(questions=merged, cached=False, topic=topic,
+    safe = [{k: q.get(k) for k in ("question", "options")} for q in merged]
+    return app._ok(questions=safe, cached=False, topic=topic,
                    model=res.get("model", ""))
 
 
@@ -1489,15 +1509,22 @@ def h_POST_api_quiz_save(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    topic = (body.get("topic") or "").strip()
-    title = (body.get("title") or "").strip() or (topic or "智能组卷")
-    qs = body.get("questions") or []
-    if not isinstance(qs, list) or not qs:
-        return app._err("卷子没有题目")
+    topic = (body.get("topic") or "").strip()[:80]
+    title = (body.get("title") or "").strip()[:120] or (topic or "智能组卷")
+    # 无论客户端传不传题目，也只从服务端 24h 缓存取题（不信任前端改题/改答案）
+    try:
+        count = max(3, min(10, int(body.get("count") or 5)))
+    except (TypeError, ValueError):
+        count = 5
+    ckey = "paper|%s|%s|%s" % (u["id"], (topic or "通用").lower(), count)
+    cached = db_mod.ai_cache_get(ckey)
+    if not cached:
+        return app._err("题目已过期，请重新生成小卷", 409)
+    qs = (cached.get("data") or {}).get("questions") or []
     ok, p = db_mod.quiz_paper_add(u["id"], topic, title, qs)
     if not ok:
         return app._err(str(p))
-    return app._ok(paper=p)
+    return app._ok(paper=db_mod.quiz_paper_public(u["id"], p["id"]))
 
 
 @route("GET", "/api/quiz/paper")
@@ -1507,7 +1534,7 @@ def h_GET_api_quiz_paper(app, ctx):
     if not u:
         return None
     pid = (q.get("id") or "").strip()
-    p = db_mod.quiz_paper_get(u["id"], pid)
+    p = db_mod.quiz_paper_public(u["id"], pid)
     if not p:
         return app._err("卷子不存在", 404)
     return app._ok(paper=p)
@@ -1519,7 +1546,7 @@ def h_POST_api_quiz_submit(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    pid = (body.get("id") or "").strip()
+    pid = (body.get("id") or "").strip()[:50]
     answers = body.get("answers") or []
     ok, res = db_mod.quiz_paper_submit(u["id"], pid, answers)
     if not ok:
@@ -1538,22 +1565,31 @@ def h_POST_api_ai_code_error(app, ctx):
         return app._err("AI 功能未启用", 503)
     if not ai.is_configured("glm"):
         return app._err("站长还没配置 AI Key", 503)
-    code = (body.get("code") or "").strip()
-    error = (body.get("error") or "").strip()
-    lang = (body.get("lang") or "js").strip().lower()
+    code = body.get("code")
+    error = body.get("error")
+    if not isinstance(code, str) or not isinstance(error, str):
+        return app._err("代码和错误信息必须是文本")
+    if len(code) > 12000 or len(error) > 3000:
+        return app._err("代码最多 12000 字符，错误信息最多 3000 字符", 413)
+    code, error = code.strip(), error.strip()
+    lang_val = body.get("lang")
+    lang = lang_val.strip().lower()[:12] if isinstance(lang_val, str) else "js"
+    if lang not in ("js", "javascript", "html"):
+        lang = "js"
     if not code:
         return app._err("代码是空的")
     if not error:
         return app._err("没有错误信息")
     # 缓存 key：代码 hash + 错误文本 hash
     import hashlib
-    hcode = hashlib.sha256(code.encode()).hexdigest()[:16]
-    herr = hashlib.sha256(error[:300].encode()).hexdigest()[:16]
-    ckey = "code_error|%s|%s" % (hcode, herr)
+    hcode = hashlib.sha256(code.encode()).hexdigest()
+    herr = hashlib.sha256(("%s|%s" % (lang, error)).encode()).hexdigest()
+    ckey = "code_error|%s|%s|%s" % (u["id"], hcode, herr)
     cached = db_mod.ai_cache_get(ckey)
     if cached:
         d = cached.get("data") or {}
-        return app._ok(**d, cached=True)
+        return app._ok(cause=d.get("cause", ""), fix=d.get("fix", ""),
+                       code=d.get("code", ""), cached=True)
     limited, wait = ai.rate_limited_tool(u["id"], "code_error")
     if limited:
         return app._err("调用太频繁，请 %d 秒后再试" % wait, 429)
@@ -1563,12 +1599,12 @@ def h_POST_api_ai_code_error(app, ctx):
         traceback.print_exc()
         return app._err("AI 调用出错", 502)
     if not ok:
-        return app._err(str(res) or "生成失败", 502)
+        return app._err("AI 解释失败，请稍后再试", 502)
     out = {"cause": res.get("cause", ""), "fix": res.get("fix", ""),
            "code": res.get("code", "")}
     try:
-        db_mod.ai_cache_put(ckey, "code_error", u["id"], out,
-                            model=res.get("model", ""), ttl_seconds=0)
+        db_mod.ai_cache_put(ckey, "code_error", "", out,
+                            model=res.get("model", ""), ttl_seconds=86400)
     except Exception:
         pass
     return app._ok(**out, cached=False, model=res.get("model", ""))
@@ -1581,12 +1617,15 @@ def h_POST_api_ai_post_tags(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    pid = (body.get("id") or "").strip()
+    pid_val = body.get("id")
+    pid = pid_val.strip()[:50] if isinstance(pid_val, str) else ""
     if not pid:
         return app._err("缺帖子 id")
     post = fm.get_post(pid)
     if not post:
         return app._err("帖子不存在", 404)
+    if post.get("uid") != u.get("id") and not acct.role_of(u.get("name") or ""):
+        return app._err("只有作者或管理员可以触发帖子分析", 403)
     # 已有标签先留着，不够再让 AI 补
     existing_tags = post.get("tags") or []
     title = post.get("title", "") or ""
@@ -1598,26 +1637,32 @@ def h_POST_api_ai_post_tags(app, ctx):
         d = cached.get("data") or {}
         return app._ok(tags=d.get("tags", []), concepts=d.get("concepts", []),
                        cached=True)
+    # 已有足够标签（至少 1 个）时只本地处理，不再调模型。
+    if existing_tags:
+        return app._ok(tags=existing_tags[:5], concepts=db_mod.post_concepts_get(pid),
+                       cached=False, note="已有标签")
     if not ai.load_config().get("enabled"):
         return app._ok(tags=existing_tags[:5], concepts=[], cached=False,
                        note="AI 功能未启用")
-    limited, wait = ai.rate_limited_tool(u["id"], "tags")
+    limited, wait = ai.check_tool_limit(u["id"], "post_tags")
     if limited:
         return app._err("调用太频繁，请 %d 秒后再试" % wait, 429)
+    ai.rate_limited_tool(u["id"], "post_tags")
     try:
         ok, res = ai_tools.post_tags_concepts(title, text, provider="glm")
     except Exception:
         traceback.print_exc()
         return app._err("AI 调用出错", 502)
     if not ok:
-        return app._err(str(res) or "生成失败", 502)
+        return app._ok(tags=existing_tags[:5], concepts=[], cached=False,
+                       note="AI 暂不可用，保留已有标签")
     tags = res.get("tags") or []
     concepts = res.get("concepts") or []
     # 合并已有标签优先
     merged_tags = []
     for t in list(existing_tags) + tags:
-        t = str(t).strip()
-        if t and t not in merged_tags:
+        t = str(t).strip()[:20]
+        if t and t.casefold() not in [m.casefold() for m in merged_tags]:
             merged_tags.append(t)
     merged_tags = merged_tags[:5]
     try:
@@ -1626,10 +1671,12 @@ def h_POST_api_ai_post_tags(app, ctx):
                             model=res.get("model", ""))
         if concepts:
             db_mod.post_concepts_set(pid, concepts)
-            try:
-                fm.update_post(pid, {"tags": merged_tags})
-            except Exception:
-                pass
+            if merged_tags != (post.get("tags") or [])[:5]:
+                db_mod.ai_cache_drop_post(pid)
+                try:
+                    fm.update_post(pid, post.get("uid"), "admin", tags=merged_tags)
+                except Exception:
+                    pass
     except Exception:
         pass
     return app._ok(tags=merged_tags, concepts=concepts, cached=False,
@@ -1656,20 +1703,24 @@ def h_POST_api_ai_feedback(app, ctx):
         return app._err("AI 功能未启用", 503)
     if not ai.is_configured("glm"):
         return app._err("站长还没配置 AI Key", 503)
-    text = (body.get("text") or "").strip()
+    text = body.get("text")
+    if not isinstance(text, str):
+        return app._err("文字必须是文本")
+    text = text.strip()
     if not text:
         return app._err("文字是空的")
     if len(text) < 20:
         return app._err("文字太短（至少 20 字）")
-    if len(text) > 8000:
-        return app._err("文字太长了（最多 8000 字）")
-    title = (body.get("title") or "").strip()
+    if len(text) > 4000:
+        return app._err("文字太长了（最多 4000 字）")
+    t_val = body.get("title")
+    title = t_val.strip()[:100] if isinstance(t_val, str) else ""
     import hashlib
-    fh = hashlib.sha256(("%s|%s" % (text, title)).encode()).hexdigest()[:20]
+    fh = hashlib.sha256(("%s|%s" % (text, title)).encode()).hexdigest()
     cached = db_mod.feedback_get(u["id"], fh)
     if cached:
         return app._ok(**cached["data"], cached=True)
-    limited, wait = ai.rate_limited_tool(u["id"], "feedback")
+    limited, wait = ai.rate_limited_tool(u["id"], "essay_feedback")
     if limited:
         return app._err("调用太频繁，请 %d 秒后再试" % wait, 429)
     try:
@@ -1704,19 +1755,22 @@ def h_POST_api_roadmaps(app, ctx):
         return None
     if not ai.load_config().get("enabled"):
         return app._err("AI 功能未启用", 503)
-    goal = (body.get("goal") or "").strip()
+    goal_val = body.get("goal")
+    goal = goal_val.strip() if isinstance(goal_val, str) else ""
     if not goal:
         return app._err("缺少学习目标")
+    if len(goal) > 200:
+        return app._err("学习目标最多 200 字")
     days = body.get("days") or 30
     # 候选帖：取一些已发布的帖子
     cands = []
     try:
-        page = fm.list_posts(page=1, size=20)
+        page = fm.list_posts(page=1, size=12)
         for p in (page.get("posts") or [])[:20]:
             cands.append({"id": p.get("id", ""), "title": p.get("title", "")})
     except Exception:
         pass
-    limited, wait = ai.rate_limited_tool(u["id"], "roadmap")
+    limited, wait = ai.rate_limited_tool(u["id"], "study_roadmap")
     if limited:
         return app._err("调用太频繁，请 %d 秒后再试" % wait, 429)
     try:
@@ -4065,7 +4119,8 @@ def h_POST_api_ai_cards_to_flash(app, ctx):
     if not ai.is_configured(app._ai_provider(u)):
         ok2, why2 = app._ai_ready(u)
         return app._err(why2 or "AI 不可用", 503)
-    pid = (body.get("id") or "").strip()
+    pid_val = body.get("id")
+    pid = pid_val.strip()[:50] if isinstance(pid_val, str) else ""
     if not pid:
         return app._err("缺帖子 id")
     post = fm.get_post(pid)

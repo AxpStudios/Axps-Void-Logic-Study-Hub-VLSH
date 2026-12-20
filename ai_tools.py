@@ -20,6 +20,7 @@ VLSH - AI 学习工具集
 """
 import json
 import re
+import time
 
 import ai_summary as ai
 
@@ -230,13 +231,17 @@ def _fix_cjk_quotes(s):
 
 
 def _clip(s, n):
-    s = (s or "").strip()
-    return s if len(s) <= n else s[:n]
+    if not isinstance(s, str):
+        return ""
+    s = s.strip()
+    return s[:n]
 
 
 def _truncate(s, n):
     """截断到 n 个字符，用于喂给模型。"""
-    s = (s or "").strip()
+    if not isinstance(s, str):
+        return ""
+    s = s.strip()
     return s if len(s) <= n else s[:n] + "…"
 
 
@@ -459,6 +464,35 @@ VARIANT_SYS = (
     "\"answer\":0,\"explain\":\"解析\"}\n"
     "answer 是正确选项的下标（0 开始）。"
 )
+
+
+def parse_json_retry(system, user, normalize, *, max_tokens, temperature,
+                     provider=None, max_retries=1, backoff=0.25):
+    """统一 JSON 校验：最多 2 次模型调用（1 次重试），失败返回错误。
+
+    ask_msgs(retries=0) 保证每次调用是一次 HTTP 尝试；退避在重试间隔执行。
+    """
+    meta = {}
+    for attempt in range(max(0, min(1, max_retries)) + 1):
+        ok, text, meta = ai.ask_msgs(
+            [{"role": "system", "content": system},
+             {"role": "user", "content": user}],
+            max_tokens=max_tokens, temperature=temperature,
+            retries=0, provider=provider)
+        if not ok:
+            return False, text
+        data = _extract_json(text)
+        if isinstance(data, dict):
+            parsed, error = normalize(data)
+            if error is None:
+                parsed["model"] = (meta or {}).get("model", "")
+                return True, parsed
+            last = str(error)
+        else:
+            last = "AI 返回的不是有效 JSON"
+        if attempt < min(1, max_retries) and backoff > 0:
+            time.sleep(backoff)
+    return False, last
 
 
 def variant(question, answer_hint="", provider=None):
@@ -742,21 +776,18 @@ def profile_review(stats, provider=None):
         "ai": stats.get("ai", {}),
         "last7": stats.get("last7", []),
     }
-    ok, text, meta = ai.ask_msgs(
-        [{"role": "system", "content": PROFILE_REVIEW_SYS},
-         {"role": "user", "content": json.dumps(brief, ensure_ascii=False)}],
+    def _normalize(data):
+        if not isinstance(data.get("summary"), str) or not data["summary"].strip():
+            return None, "AI 返回内容缺少解读"
+        nxt = data.get("next") or []
+        if isinstance(nxt, str):
+            nxt = [nxt]
+        return {"summary": _clip(data.get("summary"), 200),
+                "next": [_clip(x, 100) for x in nxt if isinstance(x, str) and x.strip()][:4]}, None
+
+    return parse_json_retry(
+        PROFILE_REVIEW_SYS, json.dumps(brief, ensure_ascii=False), _normalize,
         max_tokens=300, temperature=0.4, provider=provider)
-    if not ok:
-        return False, text
-    data = _extract_json(text)
-    if not isinstance(data, dict):
-        return False, "AI 返回的不是有效 JSON"
-    nxt = data.get("next") or []
-    if isinstance(nxt, str):
-        nxt = [nxt]
-    return True, {"summary": _clip(data.get("summary"), 200),
-                  "next": [_clip(x, 100) for x in nxt if str(x).strip()][:4],
-                  "model": (meta or {}).get("model", "")}
 
 
 # ---------- 2. 智能组卷：补题（AI 只补题和排序）
@@ -780,38 +811,33 @@ def paper_questions(topic, existing, count=3, level="", provider=None):
         ex_lines.append("- " + str(q.get("question", ""))[:80])
     user = ("知识点：%s\n已有题目：\n%s\n请补充 %d 道同知识点新题，难度：%s"
             % (topic, "\n".join(ex_lines) or "(暂无)", count, level or "中等"))
-    data = None
-    meta = {}
-    for _try in range(2):
-        ok, text, meta = ai.ask_msgs(
-            [{"role": "system", "content": PAPER_SYS},
-             {"role": "user", "content": user}],
-            max_tokens=1600, temperature=0.5, provider=provider)
-        if not ok:
-            return False, text
-        data = _extract_json(text)
-        if isinstance(data, dict):
-            break
-    if not isinstance(data, dict):
-        return False, "AI 返回的不是有效 JSON"
-    qs = []
-    for q in (data.get("questions") or [])[:count]:
-        if not isinstance(q, dict):
-            continue
-        opts = [re.sub(r"^[A-Da-d][\.\、\)）:：]\s*", "", str(o).strip()).strip()
-                for o in (q.get("options") or []) if str(o).strip()][:4]
-        if len(opts) < 2:
-            continue
-        try:
-            ans = int(q.get("answer", 0))
-        except (TypeError, ValueError):
-            ans = 0
-        if ans < 0 or ans >= len(opts):
-            ans = 0
-        qs.append({"question": _clip(q.get("question"), 500),
-                   "options": opts, "answer": ans,
-                   "explain": _clip(q.get("explain"), 400)})
-    return True, {"questions": qs, "model": (meta or {}).get("model", "")}
+    def _normalize(data):
+        qs = []
+        for q in (data.get("questions") or [])[:count] if isinstance(data.get("questions"), list) else []:
+            if not isinstance(q, dict):
+                continue
+            raw_opts = q.get("options")
+            if not isinstance(raw_opts, list):
+                continue
+            opts = [re.sub(r"^[A-Da-d][\.\、\)）:：]\s*", "", o.strip()).strip()
+                    for o in raw_opts if isinstance(o, str) and o.strip()][:4]
+            if len(opts) < 2 or not isinstance(q.get("question"), str) or not q["question"].strip():
+                continue
+            try:
+                ans = int(q.get("answer", 0))
+            except (TypeError, ValueError):
+                ans = 0
+            if ans < 0 or ans >= len(opts):
+                continue
+            qs.append({"question": _clip(q.get("question"), 500),
+                       "options": opts, "answer": ans,
+                       "explain": _clip(q.get("explain"), 400)})
+        if not qs:
+            return None, "AI 返回内容没有可用的题目"
+        return {"questions": qs}, None
+
+    return parse_json_retry(PAPER_SYS, user, _normalize,
+                            max_tokens=1600, temperature=0.5, provider=provider)
 
 
 # ---------- 3. 代码沙盒报错解释
@@ -834,19 +860,15 @@ def code_error(code, error, lang="js", provider=None):
     if not error:
         return False, "没有错误信息"
     user = ("语言：%s\n代码：\n" % (lang or "js")) + code + "\n报错：" + error
-    ok, text, meta = ai.ask_msgs(
-        [{"role": "system", "content": CODE_ERR_SYS},
-         {"role": "user", "content": user}],
-        max_tokens=1600, temperature=0.3, provider=provider)
-    if not ok:
-        return False, text
-    data = _extract_json(text)
-    if not isinstance(data, dict):
-        return False, "AI 返回的不是有效 JSON"
-    return True, {"cause": _clip(data.get("cause"), 500),
-                  "fix": _clip(data.get("fix"), 500),
-                  "code": _clip(data.get("code"), 6000),
-                  "model": (meta or {}).get("model", "")}
+    def _normalize(data):
+        if not all(isinstance(data.get(k), str) and data[k].strip()
+                   for k in ("cause", "fix", "code")):
+            return None, "AI 返回缺少原因、建议或代码"
+        return {"cause": _clip(data["cause"], 500), "fix": _clip(data["fix"], 500),
+                "code": _clip(data["code"], 6000)}, None
+
+    return parse_json_retry(CODE_ERR_SYS, user, _normalize,
+                            max_tokens=1600, temperature=0.3, provider=provider)
 
 
 # ---------- 4. 帖子自动标签 + 知识点抽取
@@ -863,31 +885,41 @@ def post_tags_concepts(title, body, provider=None):
     if not _ready():
         return False, "AI 功能未启用或没配置 Key"
     t = _clip(title, 120)
-    b = _truncate(body or "", 2000)
+    b = _truncate(body, 2000)
     if not t and not b:
         return False, "帖子没有内容"
-    ok, text, meta = ai.ask_msgs(
-        [{"role": "system", "content": TAG_CONCEPT_SYS},
-         {"role": "user", "content": "标题：%s\n正文：%s" % (t, b)}],
-        max_tokens=400, temperature=0.3, provider=provider)
-    if not ok:
-        return False, text
-    data = _extract_json(text)
-    if not isinstance(data, dict):
-        return False, "AI 返回的不是有效 JSON"
-
     def _clean_list(xs, n):
-        out = []
-        for x in (xs or []):
-            s = str(x).strip()
-            if s and len(s) <= 20 and s not in out:
+        out, seen = [], set()
+        if not isinstance(xs, list):
+            return out
+        for x in xs:
+            s = " ".join(x.split()) if isinstance(x, str) else ""
+            if 1 < len(s) <= 20 and s.casefold() not in seen:
+                seen.add(s.casefold())
                 out.append(s)
             if len(out) >= n:
                 break
         return out
-    return True, {"tags": _clean_list(data.get("tags"), 5),
-                  "concepts": _clean_list(data.get("concepts"), 6),
-                  "model": (meta or {}).get("model", "")}
+
+    def _normalize(data):
+        tags = _clean_list(data.get("tags"), 5)
+        concepts = _clean_list(data.get("concepts"), 6)
+        if "tags" not in data or "concepts" not in data or not concepts:
+            return None, "AI 返回内容缺少标签或知识点"
+        return {"tags": tags, "concepts": concepts}, None
+
+    ok, parsed = parse_json_retry(TAG_CONCEPT_SYS, "标题：%s\n正文：%s" % (t, b), _normalize,
+                                  max_tokens=400, temperature=0.3, provider=provider)
+    if not ok:
+        return False, parsed
+    # 本地关键词匹配：命中已有标签时不重复让模型补这行。
+    tags = parsed["tags"]
+    if not tags:
+        for needle in ("数学", "物理", "化学", "英语", "语文", "Python", "C++", "语法"):
+            if needle.lower() in (t + " " + b).lower():
+                tags.append(needle)
+    parsed["tags"] = tags[:5]
+    return True, parsed
 
 
 # ---------- 5. 作文/答案批改
@@ -908,27 +940,20 @@ def essay_feedback(text, title="", provider=None):
     if len(body.strip()) < 20:
         return False, "文字太短（至少 20 字）"
     user = ("题目/要求：%s\n\n原文：\n%s" % (_clip(title, 100), body)) if title else body
-    data = None
-    meta = {}
-    for _try in range(2):
-        ok, out, meta = ai.ask_msgs(
-            [{"role": "system", "content": FEEDBACK_SYS},
-             {"role": "user", "content": user}],
-            max_tokens=2400, temperature=0.4, provider=provider)
-        if not ok:
-            return False, out
-        data = _extract_json(out)
-        if isinstance(data, dict):
-            break
-    if not isinstance(data, dict):
-        return False, "AI 返回的不是有效 JSON"
-    return True, {
-        "structure": _clip(data.get("structure"), 300),
-        "evidence": _clip(data.get("evidence"), 300),
-        "language": _clip(data.get("language"), 300),
-        "improved": _clip(data.get("improved"), 4000),
-        "model": (meta or {}).get("model", ""),
-    }
+    def _normalize(data):
+        fields = ("structure", "evidence", "language", "improved")
+        if not all(isinstance(data.get(k), str) and data[k].strip() for k in fields):
+            return None, "AI 返回内容缺少点评字段"
+        return {"structure": _clip(data["structure"], 300),
+                "evidence": _clip(data["evidence"], 300),
+                "language": _clip(data["language"], 300),
+                "improved": _clip(data["improved"], 4000)}, None
+
+    ok, parsed = parse_json_retry(FEEDBACK_SYS, user, _normalize,
+                                  max_tokens=2400, temperature=0.4, provider=provider)
+    if ok:
+        return True, parsed
+    return False, parsed
 
 
 # ---------- 6. 学习路线图
@@ -958,34 +983,26 @@ def study_roadmap(goal, days=30, candidates=None, provider=None):
                                               str(c.get("title", ""))[:60]))
     user = ("目标：%s\n总时长：%d 天\n站内候选帖子：\n%s"
             % (goal, days, "\n".join(cand_lines) or "(无)"))
-    data = None
-    meta = {}
-    for _try in range(2):
-        ok, text, meta = ai.ask_msgs(
-            [{"role": "system", "content": ROADMAP_SYS},
-             {"role": "user", "content": user}],
-            max_tokens=1800, temperature=0.4, provider=provider)
-        if not ok:
-            return False, text
-        data = _extract_json(text)
-        if isinstance(data, dict):
-            break
-    if not isinstance(data, dict):
-        return False, "AI 返回的不是有效 JSON"
-    weeks = []
     valid_ids = {str(c.get("id", "")) for c in (candidates or [])}
-    for wk in (data.get("weeks") or [])[:6]:
-        if not isinstance(wk, dict):
-            continue
-        tasks = [str(t).strip() for t in (wk.get("tasks") or []) if str(t).strip()][:6]
-        posts = [str(p).strip() for p in (wk.get("posts") or [])
-                 if str(p).strip() in valid_ids][:2]
-        try:
-            num = int(wk.get("week", len(weeks) + 1))
-        except (TypeError, ValueError):
-            num = len(weeks) + 1
-        weeks.append({"week": num, "theme": _clip(wk.get("theme"), 60),
-                      "tasks": tasks, "posts": posts})
-    if not weeks:
-        return False, "AI 没生成出路线图"
-    return True, {"weeks": weeks, "model": (meta or {}).get("model", "")}
+
+    def _normalize(data):
+        raw_weeks = data.get("weeks")
+        if not isinstance(raw_weeks, list) or len(raw_weeks) > 6:
+            return None, "AI 返回的路线图周数不对"
+        weeks = []
+        for wi, wk in enumerate(raw_weeks):
+            if not isinstance(wk, dict) or not isinstance(wk.get("tasks"), list):
+                return None, "AI 返回的路线图结构不对"
+            tasks = [_clip(t, 100) for t in wk["tasks"][:6] if isinstance(t, str) and t.strip()]
+            if not tasks:
+                return None, "AI 返回的路线图缺少任务"
+            raw_posts = wk.get("posts") if isinstance(wk.get("posts"), list) else []
+            posts = [p for p in raw_posts if isinstance(p, str) and p in valid_ids][:2]
+            weeks.append({"week": wi + 1, "theme": _clip(wk.get("theme"), 60),
+                          "tasks": tasks, "posts": list(dict.fromkeys(posts))})
+        if not weeks:
+            return None, "AI 没生成出路线图"
+        return {"weeks": weeks}, None
+
+    return parse_json_retry(ROADMAP_SYS, user, _normalize,
+                            max_tokens=1800, temperature=0.4, provider=provider)

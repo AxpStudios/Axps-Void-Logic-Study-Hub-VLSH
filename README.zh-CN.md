@@ -134,7 +134,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 功能 | 说明 |
 |------|------|
 | AI Pro+ 对话 | 多轮、流式输出、历史持久化；可开「苏格拉底模式」——不直接给答案，分步提问引导 |
-| AI Pro+ 工具栏 | 10 个工具卡片网格：AI 对话、学习计划、AI 翻译、AI 查词、错题分析、概念对比、写作润色、问论坛、结对编程、每日一题。翻译和查词固定走 GLM |
+| AI Pro+ 工具栏 | 13 个工具卡片网格：AI 对话、学习计划、AI 翻译、AI 查词、错题分析、概念对比、写作润色、问论坛、结对编程、每日一题、作文批改、智能组卷、学习路线图。翻译和查词固定走 GLM |
 | 文章摘要 | 按帖子缓存，内容指纹变化自动失效 |
 | 学习工具 | 出题、复习卡片、关键词、相关推荐、翻译 —— 任意帖子一键调用 |
 | 学习计划 | 1–100 天，按 7 天分批生成，可选联网查资料 |
@@ -150,7 +150,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 作文 / 答案批改 | 提交一段文字（20 字以上），返回结构 / 论据 / 语言 / 改进版四段点评，按 `uid + 内容 hash` 缓存 |
 | 学习路线图 | 输入目标（如「30 天 Python 爬虫」），生成 4 周路线 + 每周任务 + 站内相关帖链接；可打勾进度，存 `study_roadmaps` |
 | 帖子自动标签 + 知识点 | 发帖后本地关键词匹配现有标签，匹配不到再调 GLM 输出 `{tags, concepts}`；`concepts` 存 `post_concepts`，按内容指纹只生成一次 |
-| 代码沙盒报错解释 | 运行 html/js 时捕获 `window.onerror` / `console.error`，把错误栈 + 代码块交给 GLM，返回原因 + 修复建议 + 改好的代码，按代码 hash + 错误文本缓存 |
+| 代码沙盒报错解释 | 运行 html/js 时捕获 `window.onerror` / `console.error`，把错误栈 + 代码块交给 GLM，返回原因 + 修复建议 + 改好的代码，按用户 + 代码 hash + 错误文本缓存（24h） |
 
 ### 社区与体验
 
@@ -234,15 +234,16 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 - `db.profile_stats(uid)` 全部用本地 SQL 聚合：`review_logs` / `daily_answers` / `ai_usage` / `focus_sessions` / `points_ledger` / `flashcards`。
   产出 `daily`、`flash_due`、`weak_cards`、`wrong_daily`、`active_hours`、`peak_hour`、`wrong_kinds`、`focus`、`ai`、`last7`。
 - 只把**聚合结果**交给 `ai_tools.profile_review()`（不是原始流水），模型只回 `{summary, next}`。
-- 结果存 `user_ai_profile(uid, period='day:YYYY-MM-DD', data)`，按天缓存；`GET /api/me/ai-profile` 读缓存，`POST /api/me/ai-profile/refresh` 强制重生。
+- 结果存 `user_ai_profile(uid, period='day:YYYY-MM-DD', data)`，按天缓存；`GET /api/me/ai-profile` 读缓存，`POST /api/me/ai-profile/refresh` 强制重生（普通用户每天 2 次、赞助/站长 10 次，持久化到 `user_profile_quota`）。
+- `profile_stats` 有 `(uid, date)` / `(uid, startedAt)` / `(uid, createdAt)` / `(uid, day)` 索引；首页推荐按天缓存到 `user_daily_picks`。
 - 首页「今日推荐」卡由 `today` 字段渲染（复习 X 张 + 做 1 道变式题 + 看 1 篇相关帖）。
 - 后台 AI 面板另有缓存命中率（`ai_cache_stats`）。
 
 ### AI 智能组卷 / 错题重练
 
 - 本地先筛：`quiz_bank`（同知识点已有题）+ `daily_challenges` + 到期 `flashcards`；AI 只负责**补题**（`ai_tools.paper_questions`）和排序。
-- `POST /api/quiz/generate` 生成；`POST /api/quiz/save` 存 `quiz_papers`；`POST /api/quiz/submit` 批改：
-  算分、错题**自动进 `flashcards`**、正确率写周报（`weekly_report` 读 `quiz_papers`）。
+- `POST /api/quiz/generate` 生成（响应不含答案/解析）；`POST /api/quiz/save` 只从服务端缓存按 topic + count 取题、校验选项/答案下标后存 `quiz_papers`；`POST /api/quiz/submit` 只按 paper id 查服务端答案批改，客户端不能改题/答案：
+  算分、错题**自动进 `flashcards`**（按 uid + 题目文本去重）、正确率写周报。
 - 缓存：`ai_cache` key = `paper|uid|topic|count`，TTL 24h，同一用户同一知识点 24h 内不重复生成。
 
 ### AI 代码沙盒报错解释
@@ -252,18 +253,20 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 - 父页面 `toggleRun()` 监听 message，出现错误就在预览条上显示「🤖 AI 解释报错」按钮。
 - `POST /api/ai/code-error`（仅登录用户）把代码 + 错误发给 GLM，返回 `{cause, fix, code}`；
   缓存 key = 代码 hash + 错误文本 hash。固定走 GLM，不用 DeepSeek。
-- 每天次数受 `TOOL_RATE_MAX['code_error']` 限流。
+- 每天次数受 `TOOL_RATE_MAX['code_error']` 限流；代码 ≤ 12000 字符、错误 ≤ 3000 字符。
+- 父页面校验 `ev.source === iframe.contentWindow` 且 `ev.origin === 'null'`、只接受纯对象里的字符串 `__codeErr`。
 
 ### AI 帖子自动标签 + 知识点
 
 - `POST /api/ai/post-tags`：先看帖子已有标签，用本地关键词匹配；匹配不到再调 GLM 输出 `{tags, concepts}`。
 - `concepts` 写 `post_concepts(postId, concept)`，供知识图谱 / RAG / 推荐复用（`post_concepts_search`）。
-- 按内容指纹缓存：`ai_cache` key = `tags|postId|fingerprint`，**只生成一次**，帖子内容变了才重新生成。
+- 按内容指纹缓存：`ai_cache` key = `tags|postId|fingerprint`；已有标签时不调模型；帖子标题/正文/标签一变就 `post_concepts_drop` + `ai_cache_drop_post` 清旧数据。知识点按 `(postId, concept)` 主键去重，按 casefold 归并，忽略重复项。
+- 仅帖子作者或管理员可触发。
 
 ### AI 作文 / 答案批改
 
 - `POST /api/ai/feedback`（登录 + 限流）调 `ai_tools.essay_feedback()`，返回 `{structure, evidence, language, improved}`。
-- 限制：文字 20 字以上、最多 8000 字；结果存 `ai_feedback(uid, hash, data)`，按 `uid + 内容 hash` 缓存。
+- 限制：文字 20 字以上、最多 4000 字；结果存 `ai_feedback(uid, hash, data)`，按 `uid + 内容 hash` 缓存。
 
 ### AI 学习路线图
 
@@ -367,8 +370,8 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 19 个文件 / 16,436 行，前端 `forum.html` 11,345 行，
-测试 45 个套件 / 10,147 行。
+**代码规模：** 后端 19 个文件 / 17,840 行，前端 `forum.html` 11,741 行，
+测试 46 个套件 / 10,256 行（`tests/`）。
 
 ### 模块职责速查
 
@@ -390,13 +393,13 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,345 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,741 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
 
 ---
 
 ## 数据模型
 
-SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**39 张表**，按用途分：
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**41 张表**（不含 FTS 的内部 shadow 表），按用途分：
 
 | 组 | 表 | 用途 |
 |----|----|------|
@@ -408,15 +411,16 @@ SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**39 �
 | 组卷 | `quiz_papers` | 一份卷子一行（题目/答案/分数） |
 | 每日一题 | `daily_challenges` `daily_answers` | 按 `(date, grade)` 存题与作答 |
 | AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | 统一缓存、用量、对话、搜索次数 |
-| 画像 / 批改 | `user_ai_profile` `ai_feedback` `study_roadmaps` | 学习画像、作文批改、学习路线图 |
+| 画像 / 批改 | `user_ai_profile` `ai_feedback` `study_roadmaps` `user_profile_quota` `user_daily_picks` | 学习画像、作文批改、学习路线图、刷新配额、按天推荐缓存 |
 | 赞助 | `subscriptions` `sponsors` `sponsor_claims` | 订阅/赞助记录/申请 |
 | 外部缓存 | `word_cache` `github_cache` | 单词例句 / 仓库摘要（按 key 缓存） |
 | 其它 | `notifications` `meta` `mindmaps` `focus_sessions` … | 通知、键值元数据、脑图、番茄钟 |
 
 **迁移方式**：`CREATE TABLE IF NOT EXISTS` 只建新表；老库缺列由 `_migrate(conn)` 用
 `PRAGMA table_info` 检查后 `ALTER TABLE ADD COLUMN` 补上（如 `ai_cache.expiresAt`、
-`flashcards.variant_of`）。`daily_challenges` 早期没有 `grade` 列，迁移时重建表加了
-`(date, grade)` 复合主键。
+`flashcards.variant_of`、`quiz_papers.cardAdded`）；`_daily_tables(conn)` 重建每日表；
+`posts_fts` 在空库由 `init()` 一次建好。WAL 备份用 `db.backup_to()`（SQLite backup API 到临时文件再原子替换），
+**不要直接复制正在写的 forum.db**，否则可能丢掉 WAL 里的最新提交。
 
 **数据目录**：`db.DATA_DIR` 默认 `VLSH/data`；账号库由 `accounts.py` 自动算（仓库上一级的 `data/users.json`），
 搬家只移动目录即可。
@@ -447,7 +451,14 @@ SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**39 �
 ### 后台任务
 
 没有定时器。所有「到期」都是**懒过期**：读的时候检查（置顶到期、发光到期、AI 缓存 TTL、admin token 过期）。
-临时上传文件在启动时由 `attachments.sweep_temp()` 清理超过 1 小时的残留。
+临时上传文件在启动时由 `attachments.sweep_temp()` 清理超过 1 小时的残留；`db.backup_to()` 可用于在线一致性备份。
+
+### 资源上限与限流
+
+新 AI 功能各有独立桶：`profile_review` / `paper_questions` / `code_error` / `post_tags` / `essay_feedback` / `study_roadmap`（每用户每分钟计数，赞助/站长不限频率但仍受日配额约束）。
+画像刷新按天持久化：普通用户 2 次、赞助/站长 10 次（`user_profile_quota`）；失败不计次。首页今日推荐按天写 `user_daily_picks`，避免每次重跑聚合 SQL。
+代码错误：代码 ≤ 12000 字、错误 ≤ 3000 字（≥ 超限 413 拒绝），缓存 24h 且只给本人使用，不打印源码内容。
+作文 ≤ 4000 字、至少 20 字；学习目标 ≤ 200 字。
 
 ---
 
@@ -463,6 +474,9 @@ SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**39 �
 | SSRF | 联网搜索只请求固定域名，**没有**「传个 URL 就去抓」的函数 |
 | 提示词注入 | 搜索结果标注为不可信资料，并要求模型不执行其中指令 |
 | 凭据泄漏 | API Key 在离开服务端前脱敏 |
+| 组卷答案 | 答案只在服务端（`quiz_papers.questions`），API 返回和列表都去掉 `answer`/`explain`；提交按 id 查服务端答案，重复提交拒绝 |
+| 路线图进度 | toggle 在 SQL 里按 `uid` 限定，只接受该路线图有效步骤下标；站内链接渲染前正则校验 `p_...` |
+| 模型输出 | JSON 统一走 `parse_json_retry`：最多 2 次调用（1 次重试 + 0.25s 退避），失败回退已有错题或报错 |
 
 **内容审核三道防线：** 词表拦截 → AI 判断 → 结构检查（防纯链接、重复灌水、无意义字符）。
 论坛严格只聊学习，闲聊和娱乐会被拒绝。
@@ -537,7 +551,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-45 个测试套件，2,243 项断言：
+46 个测试套件：
 
 ```bash
 python tests/selftest.py              # 核心冒烟
@@ -566,6 +580,7 @@ python tools/cleanup_test_data.py --apply   # 清理测试账号（默认 dry-ru
 - **检索是关键词匹配，不是向量** —— 几千帖没问题，百万级不行
 - **命中片段只定位到段落，不定位到行** —— 代码块内命中时摘录回退到附近正文
 - **没有安装包和容器镜像** —— 安装方式就是「有 Python，跑启动脚本」
+- **AI 功能受免费额度和失败重试上限限制** —— 非 JSON 最多重试 1 次（共 2 次），429 立即停止
 
 ---
 

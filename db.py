@@ -444,7 +444,8 @@ CREATE TABLE IF NOT EXISTS quiz_papers (
     answers   TEXT NOT NULL DEFAULT '',
     score     INTEGER NOT NULL DEFAULT -1,
     doneAt    INTEGER NOT NULL DEFAULT 0,
-    createdAt INTEGER NOT NULL DEFAULT 0
+    createdAt INTEGER NOT NULL DEFAULT 0,
+    cardAdded TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_quiz_papers_uid ON quiz_papers(uid, createdAt DESC);
 
@@ -476,6 +477,17 @@ CREATE TABLE IF NOT EXISTS study_roadmaps (
     createdAt INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_study_roadmaps_uid ON study_roadmaps(uid, createdAt DESC);
+
+-- 画像刷新配额按用户日期持久化（服务重启不清零）和按天推荐缓存。
+CREATE TABLE IF NOT EXISTS user_profile_quota (
+    uid TEXT NOT NULL, day TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, day)
+);
+CREATE TABLE IF NOT EXISTS user_daily_picks (
+    uid TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
+    createdAt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uid, day)
+);
+
 """
 
 
@@ -524,6 +536,15 @@ _CHAT_PENDING = [
 ]
 
 
+_PROFILE_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_daily_uid_date ON daily_answers(uid, date)",
+    "CREATE INDEX IF NOT EXISTS idx_focus_uid_started ON focus_sessions(uid, startedAt)",
+    "CREATE INDEX IF NOT EXISTS idx_points_uid_time ON points_ledger(uid, createdAt)",
+    "CREATE INDEX IF NOT EXISTS idx_ai_usage_uid_day ON ai_usage(uid, day)",
+    "CREATE INDEX IF NOT EXISTS idx_ai_cache_expires ON ai_cache(expiresAt)",
+)
+
+
 def _migrate(conn):
     have = {r["name"] for r in conn.execute("PRAGMA table_info(posts)").fetchall()}
     for name, decl in _PENDING_COLUMNS + _POST_GLOW + _POST_SOLVE:
@@ -560,6 +581,34 @@ def _migrate(conn):
         conn.execute(
             "ALTER TABLE ai_cache ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0")
         print("   [db] ai_cache 补列：expiresAt", flush=True)
+
+    # 老库升级：quiz_papers 的错题去重标记；旧缓存里的代码错误结果改为 24h 过期
+    qp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(quiz_papers)").fetchall()}
+    if qp_cols and "cardAdded" not in qp_cols:
+        conn.execute("ALTER TABLE quiz_papers ADD COLUMN cardAdded TEXT NOT NULL DEFAULT '[]'")
+    conn.execute(
+        "UPDATE ai_cache SET expiresAt=? WHERE tool='code_error' AND expiresAt=0",
+        (int(time.time() * 1000) + 24 * 3600 * 1000,))
+
+    # 知识点：拆掉大小写/空白差异，保留小写归一键，删除无效条目
+    rows = conn.execute("SELECT rowid, postId, concept FROM post_concepts").fetchall()
+    seen = {}
+    for r in rows:
+        c = " ".join((r["concept"] or "").split())
+        key = c.casefold()
+        if len(c) < 2 or len(c) > 60 or not r["postId"]:
+            conn.execute("DELETE FROM post_concepts WHERE rowid=?", (r["rowid"],))
+            continue
+        k = (r["postId"], key)
+        if k in seen:
+            conn.execute("DELETE FROM post_concepts WHERE rowid=?", (r["rowid"],))
+        else:
+            seen[k] = r["rowid"]
+            if c != r["concept"]:
+                conn.execute("UPDATE post_concepts SET concept=? WHERE rowid=?", (c, r["rowid"]))
+
+    # 清理没有对应帖子的知识点
+    conn.execute("DELETE FROM post_concepts WHERE postId NOT IN (SELECT id FROM posts)")
 
     # flashcards：变式题来源错题 id（老库没有就补）
     fhave = {r["name"] for r in conn.execute("PRAGMA table_info(flashcards)").fetchall()}
@@ -601,7 +650,47 @@ def init():
         conn = _connect()
         conn.executescript(SCHEMA)
         _migrate(conn)
+        _daily_tables(conn)
+        for sql in _PROFILE_INDEXES:
+            conn.execute(sql)
+        if not _fts_ready(conn):
+            conn.executescript("""
+                CREATE VIRTUAL TABLE posts_fts USING fts5(
+                    postId UNINDEXED, title_t, body_t, tags_t, name_t
+                );
+            """)
+            for r in conn.execute(
+                    "SELECT id, title, body, tags, name FROM posts").fetchall():
+                _fts_put(conn, r["id"], r["title"], r["body"], r["tags"], r["name"])
         _initialized = True
+
+
+def backup_to(dest=None):
+    """在线一致性备份到临时文件再替换（不能直接复制正在写的 WAL 主库）。
+    使用 SQLite backup API，会包含已提交的 WAL 内容。"""
+    init()
+    import pathlib
+    import tempfile
+    if dest is None:
+        dest = os.path.join(os.path.dirname(DB_FILE), "backups",
+                            "forum-%s.db" % time.strftime("%Y%m%d-%H%M%S"))
+    target = pathlib.Path(dest)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".backup-", dir=str(target.parent))
+    os.close(fd)
+    try:
+        with _write_lock:
+            src = _connect()
+            dst = sqlite3.connect(tmp)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        os.replace(tmp, str(target))
+        return str(target)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 # ---------------------------------------------------------------- 序列化辅助
@@ -3087,10 +3176,10 @@ def profile_stats(uid):
         "SELECT COALESCE(SUM(delta),0) d FROM points_ledger WHERE uid=?",
         (uid,)).fetchone()
     out["points"] = int(pts["d"] or 0)
-    ai = conn.execute(
+    ai_sum = conn.execute(
         "SELECT COALESCE(SUM(calls),0) c, COALESCE(SUM(prompt_tokens+completion_tokens),0) t "
         "FROM ai_usage WHERE uid=?", (uid,)).fetchone()
-    out["ai"] = {"calls": int(ai["c"] or 0), "tokens": int(ai["t"] or 0)}
+    out["ai"] = {"calls": int(ai_sum["c"] or 0), "tokens": int(ai_sum["t"] or 0)}
 
     # ---- 6. 最近 7 天学习活跃（按天）
     today = _dt.date.today()
@@ -3104,6 +3193,51 @@ def profile_stats(uid):
     out["last7"] = days
 
     return out
+
+
+def profile_quota_take(uid, day, limit):
+    """每天画像刷新次数：持久化，原子扣减。返回 (ok, used)。"""
+    if not uid:
+        return False, 0
+    init()
+    with _write_lock:
+        conn = _connect()
+        row = conn.execute(
+            "SELECT used FROM user_profile_quota WHERE uid=? AND day=?",
+            (uid, day)).fetchone()
+        used = int(row["used"]) if row else 0
+        if used >= int(limit):
+            return False, used
+        used += 1
+        conn.execute(
+            "INSERT INTO user_profile_quota (uid, day, used) VALUES (?,?,?) "
+            "ON CONFLICT(uid, day) DO UPDATE SET used=excluded.used",
+            (uid, day, used))
+        return True, used
+
+
+def profile_daily_cached(uid, day):
+    """首页「今日推荐」纯本地结果缓存（避免每次重跑聚合 SQL）。"""
+    init()
+    row = _connect().execute(
+        "SELECT data, createdAt FROM user_daily_picks WHERE uid=? AND day=?",
+        (uid, day)).fetchone()
+    if not row:
+        return None
+    try:
+        return {"data": json.loads(row["data"] or "{}"), "at": row["createdAt"]}
+    except Exception:
+        return None
+
+
+def profile_daily_put(uid, day, data):
+    init()
+    with _write_lock:
+        _connect().execute(
+            "INSERT INTO user_daily_picks (uid, day, data, createdAt) VALUES (?,?,?,?) "
+            "ON CONFLICT(uid, day) DO UPDATE SET data=excluded.data, "
+            "createdAt=excluded.createdAt",
+            (uid, day, json.dumps(data, ensure_ascii=False), int(time.time() * 1000)))
 
 
 def user_profile_get(uid, period):
@@ -4517,26 +4651,44 @@ def site_insights(days=30):
 
 # ================================================================ 智能组卷
 def quiz_paper_add(uid, topic, title, questions):
-    """存一份卷子。返回 (ok, paper 或错误)。"""
+    """服务端生成并保存卷子（含答案）。返回 (ok, paper 或错误)。"""
     if not uid:
         return False, "缺少用户"
     qs = questions or []
-    if not qs:
+    if not isinstance(qs, list) or not (1 <= len(qs) <= 10):
         return False, "卷子没有题目"
+    clean = []
+    for q in qs:
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not q["question"].strip():
+            return False, "题目格式不对"
+        opts = q.get("options")
+        if not isinstance(opts, list) or not (2 <= len(opts) <= 4):
+            return False, "选项数量不对"
+        opts = [str(o).strip()[:200] for o in opts]
+        try:
+            ans = int(q.get("answer"))
+        except (TypeError, ValueError):
+            return False, "答案下标不对"
+        if ans < 0 or ans >= len(opts):
+            return False, "答案越界"
+        clean.append({"question": q["question"].strip()[:500], "options": opts,
+                      "answer": ans, "explain": str(q.get("explain") or "")[:400],
+                      "source": str(q.get("source") or "ai")[:20]})
     now = int(time.time() * 1000)
     pid = "p_" + secrets.token_hex(8)
     with _write_lock:
-        _connect().execute(
+        conn = _connect()
+        conn.execute(
             "INSERT INTO quiz_papers (id, uid, topic, title, questions, createdAt) "
             "VALUES (?,?,?,?,?,?)",
             (pid, uid, (topic or "")[:100], (title or "")[:120],
-             json.dumps(qs, ensure_ascii=False), now))
-    return True, {"id": pid, "topic": topic, "title": title,
-                  "questions": qs, "createdAt": now}
+             json.dumps(clean, ensure_ascii=False), now))
+    return True, {"id": pid, "topic": (topic or "")[:100], "title": (title or "")[:120],
+                  "questions": clean, "createdAt": now}
 
 
 def quiz_paper_get(uid, pid):
-    """取一份卷子（含答案解析）。"""
+    """内部用：取完整卷子（仅限服务端批改/列表，绝不直接回传前端）。"""
     try:
         row = _connect().execute(
             "SELECT * FROM quiz_papers WHERE id=? AND uid=?", (pid, uid)).fetchone()
@@ -4550,6 +4702,19 @@ def quiz_paper_get(uid, pid):
         return None
 
 
+def quiz_paper_public(uid, pid):
+    """给前端：去掉正确答案与解析，只保留题目与选项。"""
+    d = quiz_paper_get(uid, pid)
+    if not d:
+        return None
+    public = []
+    for q in d.get("questions") or []:
+        public.append({"question": q.get("question", ""), "options": q.get("options") or []})
+    return {"id": d.get("id"), "topic": d.get("topic", ""), "title": d.get("title", ""),
+            "questions": public, "score": d.get("score", -1),
+            "doneAt": d.get("doneAt", 0), "createdAt": d.get("createdAt", 0)}
+
+
 def quiz_paper_list(uid, limit=20):
     try:
         rows = _connect().execute(
@@ -4558,7 +4723,9 @@ def quiz_paper_list(uid, limit=20):
         out = []
         for r in rows:
             d = dict(r)
-            d["questions"] = json.loads(d.get("questions") or "[]")
+            d["questions"] = [{"question": q.get("question", ""),
+                               "options": q.get("options") or []}
+                              for q in json.loads(d.get("questions") or "[]")]
             d["answers"] = json.loads(d.get("answers") or "[]") if d.get("answers") else []
             out.append(d)
         return out
@@ -4568,43 +4735,49 @@ def quiz_paper_list(uid, limit=20):
 
 def quiz_paper_submit(uid, pid, answers):
     """批改卷子：answers 是用户选的下标数组。返回 (ok, 结果)。"""
-    p = quiz_paper_get(uid, pid)
-    if not p:
-        return False, "卷子不存在"
-    if p.get("score") is not None and int(p.get("score", -1)) >= 0:
-        return False, "这份卷子已经提交过了"
-    qs = p.get("questions") or []
-    ans = answers if isinstance(answers, list) else []
-    right = 0
-    wrong_idx = []
-    for i, q in enumerate(qs):
-        try:
-            got = int(ans[i]) if i < len(ans) else -1
-        except (TypeError, ValueError):
-            got = -1
-        if got == int(q.get("answer", 0)):
-            right += 1
-        else:
-            wrong_idx.append(i)
-    total = len(qs)
-    score = int(round(100.0 * right / total)) if total else 0
-    now = int(time.time() * 1000)
+    import hashlib
+    if not isinstance(answers, list) or len(answers) > 10:
+        return False, "答案格式不对"
     with _write_lock:
-        _connect().execute(
-            "UPDATE quiz_papers SET answers=?, score=?, doneAt=? WHERE id=? AND uid=?",
+        p = quiz_paper_get(uid, pid)
+        if not p:
+            return False, "卷子不存在"
+        if p.get("score") is not None and int(p.get("score", -1)) >= 0:
+            return False, "这份卷子已经提交过了"
+        qs = p.get("questions") or []
+        total = len(qs)
+        ans, right, wrong_idx = [], 0, []
+        for i, q in enumerate(qs):
+            got = answers[i] if i < len(answers) else -1
+            if isinstance(got, bool) or not isinstance(got, int) or got < 0 or got >= len(q.get("options") or []):
+                got = -1
+            ans.append(got)
+            if got == int(q.get("answer", 0)):
+                right += 1
+            else:
+                wrong_idx.append(i)
+        score = int(round(100.0 * right / total)) if total else 0
+        now = int(time.time() * 1000)
+        cur = _connect().execute(
+            "UPDATE quiz_papers SET answers=?, score=?, doneAt=? "
+            "WHERE id=? AND uid=? AND score < 0",
             (json.dumps(ans), score, now, pid, uid))
-    # 错题自动进 flashcards
-    added = 0
-    for i in wrong_idx:
-        q = qs[i]
-        try:
-            ok2, _ = flash_add(uid, q.get("question", ""),
-                               "正确答案：" + str(q.get("options", [""])[q.get("answer", 0)])
-                               if isinstance(q.get("options"), list) and q.get("options") else "")
-            if ok2:
-                added += 1
-        except Exception:
-            pass
+        if cur.rowcount != 1:
+            return False, "这份卷子已经提交过了"
+        # 同 uid+paper+题目 用带前缀的题目文本去重；重复提交不会复制卡片。
+        added = 0
+        for i in wrong_idx:
+            q = qs[i]
+            try:
+                opts = q.get("options") or []
+                ans_idx = int(q.get("answer", 0))
+                right_text = "正确答案：" + str(opts[ans_idx]) if 0 <= ans_idx < len(opts) else "（无选项）"
+                qtext = "【组卷 " + pid + "】" + str(q.get("question", ""))[:900]
+                ok2, card = flash_add(uid, qtext, right_text)
+                if ok2 and not (isinstance(card, dict) and card.get("duplicate")):
+                    added += 1
+            except Exception:
+                pass
     return True, {"score": score, "right": right, "total": total,
                   "wrong": wrong_idx, "flashcards_added": added}
 
@@ -4613,15 +4786,37 @@ def quiz_paper_submit(uid, pid, answers):
 def post_concepts_set(post_id, concepts):
     """替换一篇帖子的知识点。"""
     init()
-    cs = [str(c).strip()[:60] for c in (concepts or []) if str(c).strip()][:10]
+    cs, seen = [], set()
+    for c in (concepts or [])[:10]:
+        if not isinstance(c, str):
+            continue
+        c = " ".join(c.split())[:60]
+        key = c.casefold()
+        if len(c) >= 2 and key not in seen:
+            seen.add(key)
+            cs.append(c)
     now = int(time.time() * 1000)
     with _write_lock:
         conn = _connect()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM post_concepts WHERE postId=?", (post_id,))
+            for c in cs:
+                conn.execute(
+                    "INSERT OR IGNORE INTO post_concepts (postId, concept, createdAt) "
+                    "VALUES (?,?,?)", (post_id, c, now))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def post_concepts_drop(post_id):
+    init()
+    with _write_lock:
+        conn = _connect()
         conn.execute("DELETE FROM post_concepts WHERE postId=?", (post_id,))
-        for c in cs:
-            conn.execute(
-                "INSERT OR IGNORE INTO post_concepts (postId, concept, createdAt) "
-                "VALUES (?,?,?)", (post_id, c, now))
+        conn.execute("DELETE FROM ai_cache WHERE postId=? AND tool='tags'", (post_id,))
 
 
 def post_concepts_get(post_id):
@@ -4638,8 +4833,8 @@ def post_concepts_search(concept, limit=10):
     """按知识点找帖子（供推荐 / 图谱复用）。"""
     try:
         rows = _connect().execute(
-            "SELECT DISTINCT postId FROM post_concepts WHERE concept=? LIMIT ?",
-            (concept, int(limit))).fetchall()
+            "SELECT DISTINCT postId FROM post_concepts WHERE lower(concept)=? LIMIT ?",
+            (" ".join((concept or "").split()).casefold(), int(limit))).fetchall()
         return [r["postId"] for r in rows]
     except Exception:
         return []
@@ -4715,24 +4910,26 @@ def roadmap_list(uid, limit=20):
 
 def roadmap_toggle(uid, rid, step):
     """打勾/取消一步。step 是 "weekIndex-taskIndex" 字符串。"""
-    r = roadmap_get(uid, rid)
-    if not r:
-        return False, "路线图不存在"
-    try:
-        step = int(step)
-    except (TypeError, ValueError):
-        return False, "步骤下标不对"
-    done = list(r.get("done") or [])
-    if step in done:
-        done.remove(step)
-    else:
-        done.append(step)
-    done.sort()
     with _write_lock:
+        r = roadmap_get(uid, rid)
+        if not r:
+            return False, "路线图不存在"
+        try:
+            step = int(step)
+        except (TypeError, ValueError):
+            return False, "步骤下标不对"
+        valid = [wi * 10 + ti for wi, wk in enumerate(r.get("weeks") or [])
+                 for ti in range(len(wk.get("tasks") or []))]
+        if step not in valid:
+            return False, "步骤不存在"
+        done = list(r.get("done") or [])
+        done = sorted(s for s in done if s in valid and s != step)
+        if step not in (r.get("done") or []):
+            done.append(step)
         _connect().execute(
             "UPDATE study_roadmaps SET done=? WHERE id=? AND uid=?",
-            (json.dumps(done), rid, uid))
-    return True, {"done": done}
+            (json.dumps(sorted(done)), rid, uid))
+        return True, {"done": sorted(done)}
 
 
 def roadmap_delete(uid, rid):

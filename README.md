@@ -134,7 +134,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Feature | Detail |
 |---------|--------|
 | AI Pro+ chat | Multi-turn, streaming, history persisted; optional **Socratic mode** — no direct answers, step-by-step questioning |
-| AI Pro+ toolbar | A 10-card grid: chat, study planner, translate, dictionary, mistake analysis, concept comparison, polish, forum Q&A, pair programming, daily challenge. Translation and dictionary always use GLM |
+| AI Pro+ toolbar | A 13-card grid: chat, study planner, translate, dictionary, mistake analysis, concept comparison, polish, forum Q&A, pair programming, daily challenge, essay feedback, smart quiz papers, study roadmap. Translation and dictionary always use GLM |
 | Article summary | Cached per post; invalidated by content fingerprint |
 | Study tools | Quiz, flashcards, keywords, related posts, translate — one click from any post |
 | Study planner | 1–100 days, generated in 7-day chunks, optional web lookup |
@@ -150,7 +150,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Essay feedback | Submit a text (20+ chars), get structure / evidence / language / improved-version feedback; cached by `uid + content hash` |
 | Study roadmap | Give a goal (e.g. "30-day Python scraping"), get a 4-week roadmap with weekly tasks + related site posts; tick progress, stored in `study_roadmaps` |
 | Post auto-tags + concepts | After posting, local keyword match first, then GLM returns `{tags, concepts}`; concepts go to `post_concepts`, generated once per content fingerprint |
-| Code sandbox error explainer | Run html/js and capture `window.onerror` / `console.error`; send error stack + code to GLM, get cause + fix + corrected code, cached by code hash + error text |
+| Code sandbox error explainer | Run html/js and capture `window.onerror` / `console.error`; send error stack + code to GLM, get cause + fix + corrected code, cached per user + code hash + error text (24h) |
 
 ### Community & UX
 
@@ -234,15 +234,16 @@ browser → fetch('/api/xxx') → serve.py Handler
 - `db.profile_stats(uid)` is all local SQL aggregation over `review_logs` / `daily_answers` / `ai_usage` / `focus_sessions` / `points_ledger` / `flashcards`:
   produces `daily`, `flash_due`, `weak_cards`, `wrong_daily`, `active_hours`, `peak_hour`, `wrong_kinds`, `focus`, `ai`, `last7`.
 - Only the **aggregates** go to `ai_tools.profile_review()` (never raw logs); the model returns `{summary, next}`.
-- Stored in `user_ai_profile(uid, period='day:YYYY-MM-DD', data)`, cached per day; `GET /api/me/ai-profile` reads the cache, `POST /api/me/ai-profile/refresh` regenerates.
+- Stored in `user_ai_profile(uid, period='day:YYYY-MM-DD', data)`, cached per day; `GET /api/me/ai-profile` reads the cache, `POST /api/me/ai-profile/refresh` regenerates (2/day free, 10/day sponsors/owner; persisted in `user_profile_quota`).
+- `profile_stats` uses `(uid, date)` / `(uid, startedAt)` / `(uid, createdAt)` / `(uid, day)` indexes; today's picks are cached per day in `user_daily_picks`.
 - The home "today's picks" card renders from `today` (review X cards + 1 variant question + 1 related post).
 - The admin AI panel shows the cache hit rate (`ai_cache_stats`).
 
 ### Smart quiz papers / mistake re-practice
 
 - Local first: `quiz_bank` (same-topic bank) + `daily_challenges` + due `flashcards`; AI only **adds questions** (`ai_tools.paper_questions`) and orders them.
-- `POST /api/quiz/generate` builds; `POST /api/quiz/save` stores in `quiz_papers`; `POST /api/quiz/submit` grades:
-  score, wrong answers **go to `flashcards`**, accuracy feeds the weekly report.
+- `POST /api/quiz/generate` builds (response excludes answers/explanations); `POST /api/quiz/save` pulls questions from the server cache by topic+count, validates options/answer index, stores in `quiz_papers`; `POST /api/quiz/submit` grades against server-side answers by paper id (client cannot alter questions/answers):
+  score, wrong answers **go to `flashcards`** (deduped by uid + question text), accuracy feeds the weekly report.
 - Cache: `ai_cache` key = `paper|uid|topic|count`, TTL 24h — no regeneration within 24h for the same user+topic.
 
 ### Code sandbox error explainer
@@ -251,19 +252,21 @@ browser → fetch('/api/xxx') → serve.py Handler
   `parent.postMessage({__codeErr}, '*')` (the iframe is opaque-origin, so its DOM cannot be read).
 - The parent `toggleRun()` listens for message; on error it shows a "🤖 AI explain error" button on the preview bar.
 - `POST /api/ai/code-error` (logged-in only) sends code + error to GLM, returns `{cause, fix, code}`;
-  cache key = code hash + error text hash. Always GLM, never DeepSeek.
-- Daily calls are rate-limited by `TOOL_RATE_MAX['code_error']`.
+  cache key = user + code hash + error hash (24h). Always GLM, never DeepSeek.
+- Code ≤ 12000 chars, error ≤ 3000 chars, rate-limited by `TOOL_RATE_MAX['code_error']`.
+- The parent verifies `ev.source === iframe.contentWindow`, `ev.origin === 'null'`, plain object with string `__codeErr`.
 
 ### Post auto-tags + concepts
 
 - `POST /api/ai/post-tags`: check existing tags first (local keyword match); if not enough, call GLM for `{tags, concepts}`.
 - `concepts` go to `post_concepts(postId, concept)`, reused by knowledge graph / RAG / recommendations (`post_concepts_search`).
-- Cached by content fingerprint: `ai_cache` key = `tags|postId|fingerprint` — generated **once**, regenerated only when the post changes.
+- Cached by content fingerprint: `ai_cache` key = `tags|postId|fingerprint`; existing tags skip the model; changing title/body/tags drops old concepts + cache (`post_concepts_drop` + `ai_cache_drop_post`). Concepts are keyed `(postId, concept)` and casefold-deduped.
+- Only the post author or an admin can trigger it.
 
 ### Essay / answer feedback
 
 - `POST /api/ai/feedback` (login + rate limit) calls `ai_tools.essay_feedback()`, returns `{structure, evidence, language, improved}`.
-- Limits: 20+ chars, max 8000; stored in `ai_feedback(uid, hash, data)`, cached by `uid + content hash`.
+- Limits: 20+ chars, max 4000; stored in `ai_feedback(uid, hash, data)`, cached by `uid + content hash`.
 
 ### Study roadmap
 
@@ -367,8 +370,8 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 19 backend files / 16,436 lines, `forum.html` 11,345 lines,
-45 test suites / 10,147 lines.
+**Code size:** 19 backend files / 17,840 lines, `forum.html` 11,741 lines,
+46 test suites / 10,256 lines (`tests/`).
 
 ### Module reference
 
@@ -390,13 +393,13 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
 | `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,345 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | ~11,741 / — / — | Frontend SPA + styles + liquid-glass WebGL |
 
 ---
 
 ## Data Model
 
-SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **39 tables**, grouped by purpose:
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **41 tables** (excluding FTS internal shadow tables), grouped by purpose:
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
@@ -408,15 +411,15 @@ SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **
 | Quiz papers | `quiz_papers` | One row per paper (questions / answers / score) |
 | Daily | `daily_challenges` `daily_answers` | Questions and answers per `(date, grade)` |
 | AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | Unified cache, usage, chats, search counts |
-| Profile / feedback | `user_ai_profile` `ai_feedback` `study_roadmaps` | Learner profile, essay feedback, study roadmaps |
+| Profile / feedback | `user_ai_profile` `ai_feedback` `study_roadmaps` `user_profile_quota` `user_daily_picks` | Learner profile, essay feedback, study roadmaps, daily quota, daily picks cache |
 | Sponsorship | `subscriptions` `sponsors` `sponsor_claims` | Subscriptions / sponsorships / claims |
 | External cache | `word_cache` `github_cache` | Word examples / repo summaries (keyed cache) |
 | Other | `notifications` `meta` `mindmaps` `focus_sessions` … | Notifications, key-value meta, mind maps, focus sessions |
 
 **Migrations**: `CREATE TABLE IF NOT EXISTS` only creates new tables; missing columns on old
 databases are added by `_migrate(conn)` using `PRAGMA table_info` + `ALTER TABLE ADD COLUMN`
-(e.g. `ai_cache.expiresAt`, `flashcards.variant_of`). `daily_challenges` originally lacked a
-`grade` column, so the migration rebuilds it with a `(date, grade)` composite key.
+(e.g. `ai_cache.expiresAt`, `flashcards.variant_of`, `quiz_papers.cardAdded`); `_daily_tables(conn)` rebuilds the daily tables;
+`posts_fts` is created by `init()` on an empty database. For WAL backup use `db.backup_to()` (SQLite backup API to a temp file then atomic replace) — **never copy a live forum.db** or recent WAL commits may be lost.
 
 **Data directory**: `db.DATA_DIR` defaults to `VLSH/data`; the account store is resolved by
 `accounts.py` automatically (one level above the repo, `data/users.json`) — move the folder and it follows.
@@ -450,7 +453,14 @@ databases are added by `_migrate(conn)` using `PRAGMA table_info` + `ALTER TABLE
 
 There is no scheduler. Every expiry is **lazy**: checked on read (pin expiry, glow expiry, AI cache TTL,
 admin token expiry). Leftover upload temp files are cleaned at startup by `attachments.sweep_temp()`
-(older than 1 hour).
+(older than 1 hour); `db.backup_to()` provides an online consistent backup.
+
+### Limits and rate buckets
+
+New AI features each have their own bucket: `profile_review` / `paper_questions` / `code_error` / `post_tags` / `essay_feedback` / `study_roadmap` (per-user per-minute counters; sponsors/owner unlimited rate but daily quotas still apply).
+Profile refresh is persisted per day: 2 for free users, 10 for sponsors/owner (`user_profile_quota`); failures do not count. Today's picks are cached per day in `user_daily_picks` so the home page does not rerun aggregation SQL every time.
+Code errors: code ≤ 12000 chars, error ≤ 3000 chars (413 when exceeded), cached 24h per user, source text never printed.
+Essays: 20–4000 chars; study goals ≤ 200 chars.
 
 ---
 
@@ -466,6 +476,9 @@ admin token expiry). Leftover upload temp files are cleaned at startup by `attac
 | SSRF | Web search only requests one fixed host; there is no "fetch this URL" function |
 | Prompt injection | Search results are labelled untrusted and the model is told not to follow instructions found in them |
 | Credential exposure | API keys are masked before leaving the server |
+| Quiz answers | Answers live only server-side (`quiz_papers.questions`); API responses and lists strip `answer`/`explain`; submit grades by id against server answers; resubmits rejected |
+| Roadmap progress | toggle is uid-scoped in SQL and accepts only valid step indices; site links are regex-checked (`p_…`) before render |
+| Model output | JSON uses shared `parse_json_retry`: at most 2 model calls (1 retry + 0.25s backoff), falling back to existing questions or an error |
 
 **Three lines of content moderation:** word filter → AI judgement → structural checks
 (no bare links, spam, or meaningless characters). The forum is strictly study-focused; chat and entertainment are rejected.
@@ -542,7 +555,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 
 ## Testing
 
-45 test suites, 2,243 assertions:
+46 test suites:
 
 ```bash
 python tests/selftest.py              # core smoke
@@ -571,6 +584,7 @@ Most suites expect a server on `http://127.0.0.1:8921`; point them elsewhere wit
 - **Keyword retrieval, not vectors** — good for thousands of posts, not millions
 - **Snippets locate a passage, not a line** — a hit inside a code block falls back to nearby prose
 - **No installer or container** — installation is "have Python, run the launcher"
+- **AI calls are bounded by free quota and retries** — non-JSON at most 1 retry (2 calls total); 429 stops immediately
 
 ---
 

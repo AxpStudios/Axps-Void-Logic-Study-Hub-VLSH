@@ -39,6 +39,7 @@ token.txt
 
 # ---------------- Python ----------------
 __pycache__/
+.codegraph/
 *.py[cod]
 *$py.class
 *.so

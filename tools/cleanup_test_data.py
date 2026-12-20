@@ -61,6 +61,7 @@ TEST_PREFIXES = (
     "pf_", "md_", "a365", "dy_", "pv_", "st_", "ss_",
     # @提及 / 通知 / 信箱 / 诊断测试用
     "nt_", "dg_", "ib_", "mt_", "rt_", "fx_", "c101_", "gr_", "op_", "wb_", "wv_", "wdbg_", "bl_", "bla", "blb", "ic_",
+    "nf_",
 )
 
 # 绝对不能删的账号（双保险，即使前缀匹配也不动）
@@ -155,7 +156,9 @@ def main():
                     "word_cards", "text_cards", "ai_usage", "ai_chat_turns",
                     "ai_web_searches", "daily_answers", "checkins",
                     "points_ledger", "focus_sessions", "tasks", "badges",
-                    "bookmarks", "notifications", "review_logs"):
+                    "bookmarks", "notifications", "review_logs",
+                    "quiz_papers", "ai_feedback", "study_roadmaps",
+                    "user_ai_profile", "user_profile_quota", "user_daily_picks"):
             try:
                 conn.execute("DELETE FROM %s WHERE uid IN (%s)" % (tbl, qmarks), uids)
             except Exception:

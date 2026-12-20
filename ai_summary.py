@@ -192,11 +192,16 @@ TOOL_RATE_MAX = {
     "ask": 8,
     # 新功能
     "profile": 6,
+    "profile_review": 6,
     "paper": 6,
+    "paper_questions": 6,
     "code_error": 10,
     "tags": 10,
+    "post_tags": 10,
     "feedback": 8,
+    "essay_feedback": 8,
     "roadmap": 6,
+    "study_roadmap": 6,
 }
 TOOL_RATE_DEFAULT = 6
 
@@ -217,6 +222,18 @@ def rate_limited_tool(uid, tool):
         return True, RATE_WINDOW - int(now - arr[0])
     arr.append(now)
     _rate_by_tool[key] = arr
+    return False, 0
+
+
+def check_tool_limit(uid, tool):
+    """检查但不占额度；用于会按日期再计数的入口。"""
+    if _is_paid(uid):
+        return False, 0
+    now = time.time()
+    arr = [t for t in _rate_by_tool.get((uid, tool), []) if now - t < RATE_WINDOW]
+    limit = TOOL_RATE_MAX.get(tool, TOOL_RATE_DEFAULT)
+    if len(arr) >= limit:
+        return True, RATE_WINDOW - int(now - arr[0])
     return False, 0
 
 

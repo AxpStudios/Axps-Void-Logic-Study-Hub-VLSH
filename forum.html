@@ -2733,11 +2733,13 @@ vague | adj. 模糊的"></textarea>
 
     // 捕获沙盒里发出来的错误（opaque origin → e.origin 是 "null"）
     var lastErr = '';
-    window.addEventListener('message', function (ev) {
-      if (ev.source !== iframe.contentWindow) return;
-      var d = ev.data || {};
-      if (!d || !d.__codeErr) return;
-      lastErr = String(d.__codeErr).slice(0, 500);
+    var onErrMessage = function (ev) {
+      if (ev.source !== iframe.contentWindow || ev.origin !== 'null') return;
+      var d = ev.data;
+      if (!d || Object.getPrototypeOf(d) !== Object.prototype ||
+          typeof d.__codeErr !== 'string' || !d.__codeErr.trim() ||
+          d.__codeErr.length > 3000) return;
+      lastErr = d.__codeErr;
       var eb = bar.querySelector('.md-run-ai');
       if (!eb) {
         eb = document.createElement('button');
@@ -2750,10 +2752,12 @@ vague | adj. 模糊的"></textarea>
         };
       }
       eb.hidden = false;
-    });
+    };
+    window.addEventListener('message', onErrMessage);
 
     bar.querySelector('.md-run-close').onclick = () => {
       wrap.remove();
+      window.removeEventListener('message', onErrMessage);
       btn.textContent = '▶ 运行';
       btn.classList.remove('on');
     };
@@ -5346,8 +5350,8 @@ vague | adj. 模糊的"></textarea>
       if (!r.ok) { out.innerHTML = a365Err(r.error); return; }
       const qs = r.questions || [];
       if (!qs.length) { out.innerHTML = a365Err('没生成出题目'); return; }
-      window._paperQs = qs;
       out.innerHTML = '<div class="paper-title">' + esc(topic) + ' · ' + qs.length + ' 题</div>' +
+        (r.fallback ? '<div class="hintline">' + esc(r.note || '先练已有错题') + '（离线）</div>' : '') +
         qs.map(function (q, i) {
           const opts = (q.options || []).map(function (o, j) {
             return '<button class="paper-opt" data-q="' + i + '" data-o="' + j + '">' +
@@ -5373,16 +5377,21 @@ vague | adj. 模糊的"></textarea>
           const picked = out.querySelector('.paper-opt[data-q="' + i + '"].on');
           return picked ? Number(picked.dataset.o) : -1;
         });
-        const sr = await api('/api/quiz/save', { method: 'POST',
-          body: { topic: topic, title: topic + ' 小卷', questions: qs } });
-        if (!sr.ok) { toast(sr.error || '保存失败', true); return; }
-        const pid = (sr.paper || {}).id;
-        const br = await api('/api/quiz/submit', { method: 'POST',
-          body: { id: pid, answers: answers } });
-        if (!br.ok) { toast(br.error || '提交失败', true); return; }
-        $('paperResult').innerHTML = '<div class="paper-result">得分 ' + br.score +
-          ' / 100　答对 ' + br.right + '/' + br.total +
-          (br.flashcards_added ? '　错题已加入错题本 ' + br.flashcards_added + ' 张' : '') + '</div>';
+        $('btnPaperSubmit').disabled = true;
+        try {
+          const sr = await api('/api/quiz/save', { method: 'POST',
+            body: { topic: topic, title: topic + ' 小卷', count: count } });
+          if (!sr.ok) { toast(sr.error || '保存失败', true); return; }
+          const pid = (sr.paper || {}).id;
+          const br = await api('/api/quiz/submit', { method: 'POST',
+            body: { id: pid, answers: answers } });
+          if (!br.ok) { toast(br.error || '提交失败', true); return; }
+          $('paperResult').innerHTML = '<div class="paper-result">得分 ' + br.score +
+            ' / 100　答对 ' + br.right + '/' + br.total +
+            (br.flashcards_added ? '　错题已加入错题本 ' + br.flashcards_added + ' 张' : '') + '</div>';
+        } finally {
+          $('btnPaperSubmit').disabled = false;
+        }
       };
     } finally {
       btn.disabled = false;
@@ -5409,7 +5418,10 @@ vague | adj. 模糊的"></textarea>
   }
 
   function renderRoadmap(out, rm) {
-    const weeks = rm.weeks || [];
+    const weeks = Array.isArray(rm.weeks) ? rm.weeks : [];
+    function safePostId(id) {
+      return typeof id === 'string' && /^p_[0-9a-f]{8,24}$/.test(id) ? id : '';
+    }
     out.innerHTML = '<div class="rm-goal">' + esc(rm.goal || '') + '</div>' +
       weeks.map(function (wk, wi) {
         return '<div class="rm-week"><b>第 ' + (wk.week || wi + 1) + ' 周 · ' +
@@ -5419,13 +5431,29 @@ vague | adj. 模糊的"></textarea>
             return '<label class="rm-task' + (done ? ' done' : '') + '">' +
               '<input type="checkbox" data-rm="' + rm.id + '" data-step="' + step + '"' +
               (done ? ' checked' : '') + '>' + esc(t) + '</label>';
+          }).join('') +
+          (wk.posts || []).map(function (pid) {
+            pid = safePostId(pid);
+            return pid ? ' <a class="rm-post-link" href="/forum.html?post=' + esc(pid) +
+              '">站内相关帖</a>' : '';
           }).join('') + '</div>';
       }).join('');
     out.querySelectorAll('input[data-rm]').forEach(function (cb) {
       cb.onchange = async function () {
+        cb.disabled = true;
         const res = await api('/api/roadmaps/toggle', { method: 'POST',
           body: { id: cb.dataset.rm, step: Number(cb.dataset.step) } });
         if (res.ok) cb.closest('.rm-task').classList.toggle('done', cb.checked);
+        else cb.checked = !cb.checked;
+        cb.disabled = false;
+      };
+    });
+    out.querySelectorAll('.rm-post-link').forEach(function (a) {
+      a.onclick = function (ev) {
+        const pid = (a.getAttribute('href') || '').replace('/forum.html?post=', '');
+        if (!/^p_[0-9a-f]{8,24}$/.test(pid)) { ev.preventDefault(); return; }
+        ev.preventDefault();
+        openPost(pid);
       };
     });
   }
