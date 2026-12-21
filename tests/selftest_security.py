@@ -47,6 +47,7 @@ def READ_PAGE():
 
 HTML = READ_PAGE()
 SERVE = open(os.path.join(HERE, 'serve.py'), encoding="utf-8").read()
+import serve
 
 
 def check(name, cond, extra=""):
@@ -197,6 +198,91 @@ check("不压缩时内容完整", len(body) > 100000, len(body))
 # API 大响应也压缩
 st, h, body = raw("/api/posts?page=1", {"Accept-Encoding": "gzip"})
 check("API 小响应不硬压", True)
+
+# ============================================================ H. 客户端提前断开
+print("\n--- H. 客户端断开不产生 500 ---")
+import tempfile
+
+class _AbortOnWrite:
+    def __init__(self, fail_after=0, fail_flush=False):
+        self.calls = 0
+        self.fail_after = fail_after
+        self.fail_flush = fail_flush
+
+    def write(self, data):
+        self.calls += 1
+        if self.calls > self.fail_after:
+            raise ConnectionAbortedError(10053, "你的主机中的软件中止了一个已建立的连接。")
+
+    def flush(self):
+        if self.fail_flush:
+            raise ConnectionAbortedError(10053, "flush failed")
+
+
+def _stub_handler(sock, gzip=False):
+    h = serve.Handler.__new__(serve.Handler)
+    h.wfile = sock
+    h.headers = {"Accept-Encoding": "gzip"} if gzip else {}
+    h.close_connection = False
+    h._cache_set = False
+    h.requestline = "GET /api/posts HTTP/1.1"
+    h.request_version = "HTTP/1.1"
+    h.command = "GET"
+    h.client_address = ("127.0.0.1", 0)
+    h.log_message = lambda *a: None
+    return h
+
+
+for label, gz_payload, accept_gzip in [
+    ("小 JSON", {"ok": True}, False),
+    ("gzip 大 JSON", {"ok": True, "items": ["x" * 2000]}, True),
+]:
+    h = _stub_handler(_AbortOnWrite(fail_after=1), gzip=accept_gzip)
+    err = None
+    try:
+        h._json(gz_payload)
+    except Exception as e:
+        err = e
+    check(label + " 写入遇 ConnectionAbortedError 不抛异常", err is None, err)
+    check(label + " 断开后标记 close_connection", h.close_connection is True)
+
+h = _stub_handler(_AbortOnWrite(fail_after=0))
+err = None
+try:
+    h._json({"ok": False, "error": "x"}, 500)
+except Exception as e:
+    err = e
+check("写响应头时断开不抛异常", err is None, err)
+check("写响应头断开后标记 close_connection", h.close_connection is True)
+
+h = _stub_handler(_AbortOnWrite(fail_after=1))
+err = None
+try:
+    h._send_compressed(b"A" * 20000, "text/plain")
+except Exception as e:
+    err = e
+check("静态资源发送中断不抛异常", err is None, err)
+check("静态资源中断后标记 close_connection", h.close_connection is True)
+
+h = _stub_handler(_AbortOnWrite(fail_after=999, fail_flush=True))
+check("SSE flush 中断返回 False", h._write_body(b"x", flush=True) is False)
+check("SSE 中断后标记 close_connection", h.close_connection is True)
+
+fd, tmp_dl = tempfile.mkstemp()
+try:
+    os.write(fd, b"B" * 300000)
+    os.close(fd)
+    h = _stub_handler(_AbortOnWrite(fail_after=1))
+    ok = h._send_download(tmp_dl, "demo.bin")
+    check("下载中断返回并关闭连接", ok is True and h.close_connection is True)
+finally:
+    try:
+        os.remove(tmp_dl)
+    except OSError:
+        pass
+
+check("JSON 写入统一走 _write_body", "_write_body(gz)" in SERVE and "_write_body(body)" in SERVE)
+check("SSE 写入统一走 _write_body", "app._write_body(" in SERVE and "flush=True" in SERVE)
 
 print()
 print("FAILED: %d" % len(FAILS))

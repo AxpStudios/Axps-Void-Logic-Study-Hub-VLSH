@@ -3746,13 +3746,8 @@ def h_POST_api_chat_stream(app, ctx):
 
     def sse(obj):
         """写一条 SSE 事件并立刻 flush。"""
-        try:
-            payload = json.dumps(obj, ensure_ascii=False)
-            app.wfile.write(("data: " + payload + "\n\n").encode("utf-8"))
-            app.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            return False
-        return True
+        payload = json.dumps(obj, ensure_ascii=False)
+        return app._write_body(("data: " + payload + "\n\n").encode("utf-8"), flush=True)
 
     collected = []
     failed = ""
@@ -4718,6 +4713,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _accepts_gzip(self):
         return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
 
+    def _write_body(self, payload, flush=False):
+        """写响应体；客户端中途断开是正常网络事件，不能继续当成 500 去回写。"""
+        try:
+            self.wfile.write(payload)
+            if flush:
+                self.wfile.flush()
+        except OSError:
+            self.close_connection = True
+            return False
+        return True
+
     def _send_compressed(self, body, ctype, cache="no-store", extra_headers=None):
         """
         发送字节内容。能 gzip 就 gzip。
@@ -4733,21 +4739,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 payload = gz
                 use_gzip = True
 
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Vary", "Accept-Encoding")
-        self._set_cache(cache)
-        if use_gzip:
-            self.send_header("Content-Encoding", "gzip")
-        self.send_header("Content-Length", str(len(payload)))
-        if extra_headers:
-            for k, v in extra_headers.items():
-                self.send_header(k, v)
-        self.end_headers()
         try:
-            self.wfile.write(payload)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Vary", "Accept-Encoding")
+            self._set_cache(cache)
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(payload)))
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+        except OSError:
+            self.close_connection = True
+            return
+        self._write_body(payload)
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -4756,28 +4763,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             gz = gzip.compress(body, 6)
             if len(gz) < len(body):
                 self._cache_set = False
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Vary", "Accept-Encoding")
-                self.send_header("Content-Encoding", "gzip")
-                self._set_cache("no-store")
-                self.send_header("Content-Length", str(len(gz)))
-                self.end_headers()
                 try:
-                    self.wfile.write(gz)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Vary", "Accept-Encoding")
+                    self.send_header("Content-Encoding", "gzip")
+                    self._set_cache("no-store")
+                    self.send_header("Content-Length", str(len(gz)))
+                    self.end_headers()
+                except OSError:
+                    self.close_connection = True
+                    return
+                self._write_body(gz)
                 return
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
         try:
-            self.wfile.write(body)
-        except Exception:
-            pass
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+        except OSError:
+            self.close_connection = True
+            return
+        self._write_body(body)
 
     def _ok(self, **kw):
         kw.setdefault("ok", True)
@@ -5045,6 +5054,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if done is not None:
                 return done
             return self._err("not found", 404)
+        except (ConnectionError, TimeoutError):
+            # 浏览器/代理提前断开（WinError 10053/10054）不代表服务端故障；
+            # 连接已废，不要再 traceback 后尝试写 500。
+            self.close_connection = True
+            return None
         except Exception:
             traceback.print_exc()
             return self._err("服务器内部错误", 500)
@@ -5060,6 +5074,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     return self._api_post(path, {}, self._query())
                 return self._api_post(path, self._body(), self._query())
             return self._err("not found", 404)
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+            return None
         except Exception:
             traceback.print_exc()
             return self._err("服务器内部错误", 500)
@@ -5068,9 +5085,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         try:
             return self._api_delete(path, self._query())
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+            return None
         except Exception:
             traceback.print_exc()
             return self._err("服务器内部错误", 500)
+
+    def handle_one_request(self):
+        try:
+            return super().handle_one_request()
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -5119,25 +5145,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         safe = re.sub(r"[^\x20-\x7e]", "_", orig) or "download"
         quoted = urllib.parse.quote(orig, safe="")
         self._cache_set = False
-        self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header(
-            "Content-Disposition",
-            'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (safe, quoted))
-        # 别让浏览器猜类型
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'")
-        self._set_cache("private, max-age=0, must-revalidate")
-        self.send_header("Content-Length", str(size))
-        self.end_headers()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (safe, quoted))
+            # 别让浏览器猜类型
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'")
+            self._set_cache("private, max-age=0, must-revalidate")
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+        except OSError:
+            self.close_connection = True
+            return True
         try:
             with open(real, "rb") as fh:
                 while True:
                     chunk = fh.read(256 * 1024)
                     if not chunk:
                         break
-                    self.wfile.write(chunk)
-        except (BrokenPipeError, ConnectionResetError):
+                    if not self._write_body(chunk):
+                        break
+        except OSError:
             pass
         return True
 
