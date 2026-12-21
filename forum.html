@@ -2345,6 +2345,7 @@ vague | adj. 模糊的"></textarea>
     try {
       const app = document.getElementById('app');
       if (app) app.classList.toggle('app-wide', v === 'insights');
+      document.body.classList.toggle('is-insights', v === 'insights');
     } catch (e) {}
     if (v === 'list' || v === 'post' || v === 'tutor' || v === 'profile' || v === 'settings') {
       scrollTo({ top: 0, behavior: 'instant' });
@@ -2386,8 +2387,7 @@ vague | adj. 模糊的"></textarea>
       '</div>' +
       (state.me.role === 'owner' ? '<span class="badge-owner">站长</span>'
         : (state.me.role === 'admin' ? '<span class="badge-admin">管理员</span>' : '')) +
-      // 手机上 AI Pro+/后台收进「⋯」菜单，桌面直接铺开。
-      // 站长一共 6 个元素，375 宽的屏幕上不收起会把「退出」挤出屏幕外。
+      // 手机上只把后台收进「⋯」菜单，保留 AI Pro+ 主入口；桌面直接铺开。
       '<button class="btn btn-sm bell-btn" id="btnBell" title="信箱" aria-label="信箱">' +
         '信箱' +
         '<i class="bell-dot" id="bellDot" hidden></i>' +
@@ -2395,7 +2395,7 @@ vague | adj. 模糊的"></textarea>
       '<button class="btn btn-sm btn-ai365" id="btnTutor" title="AI Pro+ 工具箱">AI Pro+</button>' +
       (state.me.role
         ? '<button class="btn btn-sm" id="btnAdminEntry">后台</button>' : '') +
-      '<button class="btn btn-sm only-phone" id="btnMore" title="更多">⋯</button>' +
+      '<button class="btn btn-sm only-phone" id="btnMore" title="更多" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">⋯</button>' +
       '<button class="btn btn-sm btn-ghost" id="btnLogout">退出</button>';
 
     $('btnTutor').onclick = () => openAi365();
@@ -2404,7 +2404,7 @@ vague | adj. 模糊的"></textarea>
     if (entry) entry.onclick = () => openAdmin();
     $('btnMore').onclick = (e) => {
       e.stopPropagation();
-      openMoreMenu();
+      if (moreMenuEl) closeMoreMenu(); else openMoreMenu();
     };
     $('btnLogout').onclick = async () => {
       await api('/api/auth/logout', { method: 'POST', body: {} });
@@ -2421,12 +2421,29 @@ vague | adj. 模糊的"></textarea>
     loadBookmarks();
   }
 
-  // 手机端的「更多」小菜单
+    // 手机端的「更多」小菜单：AI Pro+ 留作主入口，其余操作收纳于此。
   let moreMenuEl = null;
   function closeMoreMenu() {
     if (moreMenuEl) { moreMenuEl.remove(); moreMenuEl = null; }
-    document.removeEventListener('click', closeMoreMenu, true);
+    const b = $('btnMore');
+    if (b) b.setAttribute('aria-expanded', 'false');
     document.removeEventListener('scroll', closeMoreMenu, true);
+    document.removeEventListener('keydown', onMoreMenuKey, true);
+    document.removeEventListener('pointerdown', onMoreMenuPointer, true);
+  }
+  function onMoreMenuKey(e) {
+    if (!moreMenuEl) return;
+    if (e.key === 'Escape') { closeMoreMenu(); const b = $('btnMore'); if (b) b.focus(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...moreMenuEl.querySelectorAll('[role="menuitem"]')];
+    const i = items.indexOf(document.activeElement);
+    const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+    items[next].focus();
+  }
+  function onMoreMenuPointer(e) {
+    if (!moreMenuEl || moreMenuEl.contains(e.target) || e.target.closest?.('#btnMore')) return;
+    closeMoreMenu();
   }
   function openMoreMenu() {
     closeMoreMenu();
@@ -2435,13 +2452,13 @@ vague | adj. 模糊的"></textarea>
     const el = document.createElement('div');
     el.className = 'more-menu glass';
     el.innerHTML =
-      '<button id="mmProfile">个人中心</button>' +
-      '<button id="mmSettings">设置</button>' +
-      '<button id="mmInbox">信箱 <span id="mmBellDot" class="mm-dot" hidden></span></button>' +
-      '<button id="mmCheckin">签到 / 积分</button>' +
-      '<button id="mmTutor">AI Pro+</button>' +
-      (state.me && state.me.role ? '<button id="mmAdmin">管理后台</button>' : '');
+      '<button id="mmProfile" role="menuitem">个人中心</button>' +
+      '<button id="mmSettings" role="menuitem">设置</button>' +
+      '<button id="mmInbox" role="menuitem">信箱 <span id="mmBellDot" class="mm-dot" hidden></span></button>' +
+      '<button id="mmCheckin" role="menuitem">签到 / 积分</button>' +
+      (state.me && state.me.role ? '<button id="mmAdmin" role="menuitem">管理后台</button>' : '');
     document.body.appendChild(el);
+    el.setAttribute('role', 'menu');
 
     // 贴按钮右边缘，超出屏幕就往左收
     const r = btn.getBoundingClientRect();
@@ -2454,13 +2471,18 @@ vague | adj. 模糊的"></textarea>
 
     $('mmProfile').onclick = () => { closeMoreMenu(); openProfile(); };
     $('mmSettings').onclick = () => { closeMoreMenu(); openSettings(); };
-    $('mmTutor').onclick = () => { closeMoreMenu(); openAi365(); };
+    $('mmInbox').onclick = () => { closeMoreMenu(); openInbox(); };
+    $('mmCheckin').onclick = () => { closeMoreMenu(); openCheckin(); };
     const ma = $('mmAdmin');
     if (ma) ma.onclick = () => { closeMoreMenu(); openAdmin(); };
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('keydown', onMoreMenuKey, true);
+    // 打开后把焦点放进菜单；退出仍用 Esc，关闭后回到触发按钮。
+    moreMenuEl.querySelector('[role="menuitem"]')?.focus();
 
-    // 点别处或滚动就收起
+    // 点别处（落点在菜单内不收起，触屏抬起时不会误关），或滚动就收起。
+    document.addEventListener('pointerdown', onMoreMenuPointer, true);
     setTimeout(() => {
-      document.addEventListener('click', closeMoreMenu, true);
       document.addEventListener('scroll', closeMoreMenu, true);
     }, 0);
   }

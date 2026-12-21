@@ -274,7 +274,7 @@ check("下面提示行也说明了按键", "Ctrl/⌘/Shift + Enter 换行" in HT
 # 命名
 check("不再出现旧的「助教」叫法", "助教" not in HTML)
 check("顶栏按钮叫 AI Pro+", '>AI Pro+</button>' in HTML)
-check("更多菜单叫 AI Pro+", '<button id="mmTutor">AI Pro+</button>' in HTML)
+check("更多菜单不再重复放 AI Pro+ 入口", 'id="mmTutor"' not in HTML and 'id="btnTutor"' in HTML)
 check("气泡标签叫 AI Pro+", "<div class=\"tagline\">" in HTML and "AI Pro+" in HTML)
 check("聊天角色名是 AI Pro+", ": 'AI Pro+';" in HTML)
 

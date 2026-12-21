@@ -113,13 +113,37 @@ check("退出按钮始终存在", 'id="btnLogout"' in HTML)
 print("\n--- F. 更多菜单 ---")
 check("有 openMoreMenu", "function openMoreMenu" in HTML)
 check("有 closeMoreMenu", "function closeMoreMenu" in HTML)
-check("点了收起", "addEventListener('click', closeMoreMenu, true)" in HTML)
+check("点菜单外收起", "addEventListener('pointerdown', onMoreMenuPointer, true)" in HTML
+      and "moreMenuEl.contains(e.target)" in HTML)
+check("点 ⋯ 可切换关开", "if (moreMenuEl) closeMoreMenu(); else openMoreMenu();" in HTML)
 check("滚动收起", "addEventListener('scroll', closeMoreMenu, true)" in HTML)
 check("菜单不出屏幕左", "Math.max(8," in HTML)
 check("菜单不出屏幕右", "innerWidth - w - 8" in HTML)
 check("菜单里有 AI 助手", "mmTutor" in HTML)
 check("菜单里有后台", "mmAdmin" in HTML)
 check("菜单元素被清理", "moreMenuEl.remove()" in HTML)
+
+print("\n--- F2. 共用主页顶栏与窄屏收纳 ---")
+check("非洞察页顶栏采用居中的 1180 宽容器",
+      'body:not(.is-insights) header.topbar {' in HTML and
+      'max-width: 1180px;' in css_block('body:not(.is-insights) header.topbar {', 220))
+check("切换视图时同步洞察页标记",
+      "document.body.classList.toggle('is-insights', v === 'insights');" in HTML)
+check("窄屏保留 AI Pro+ 顶栏入口", 'body[data-layout="phone"] #btnTutor { display: inline-flex; }' in HTML)
+check("更多菜单的 AI/后台入口由顶栏提供",
+      "role=\"menuitem\"" in HTML and "id=\"btnTutor\"" in HTML)
+
+print("\n--- F3. 手机端菜单可点击并可用键盘操作 ---")
+check("更多菜单声明 menu 角色", "el.setAttribute('role', 'menu');" in HTML)
+check("更多菜单带展开状态", "btn.setAttribute('aria-expanded', 'true');" in HTML)
+check("更多菜单默认焦点在第一项", "moreMenuEl.querySelector('[role=\"menuitem\"]')?.focus();" in HTML)
+check("更多按钮有 aria-expanded 默认态", 'aria-expanded="false"' in HTML)
+check("Esc 关闭并返还焦点", "if (e.key === 'Escape') { closeMoreMenu(); const b = $('btnMore'); if (b) b.focus(); return; }" in HTML)
+check("上下箭头在菜单项间移动", "e.key !== 'ArrowDown' && e.key !== 'ArrowUp'" in HTML and "items[next].focus();" in HTML)
+check("关闭时解绑键盘监听", "document.removeEventListener('keydown', onMoreMenuKey, true);" in HTML)
+check("关闭时解绑外部指针监听", "document.removeEventListener('pointerdown', onMoreMenuPointer, true);" in HTML)
+for fn in ("mmProfile", "mmSettings", "mmInbox", "mmCheckin", "mmAdmin"):
+    check("菜单入口 " + fn, "id=\"" + fn + "\"" in HTML)
 
 print("\n--- G. 开关是液态玻璃 ---")
 sw = css_block(".switch span {", 4200)

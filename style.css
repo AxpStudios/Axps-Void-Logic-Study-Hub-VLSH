@@ -5805,6 +5805,36 @@ body.is-mobile :is(input, textarea, select):focus { scroll-margin-bottom: 140px;
 /* ---- 9. 横向溢出兜底：极长的 URL/代码/单词不把页面撑出横滚 ---- */
 .post-detail, .composer, .ai365-card, .about-body, .msg .bubble { overflow-wrap: anywhere; }
 
+/* 全站共用主页顶栏；站点洞察作为例外，保留其独立宽幅顶栏。 */
+body:not(.is-insights) header.topbar {
+  width: 100%;
+  max-width: 1180px;
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+}
+
+/* 空账号框不占宽度；用户菜单保留键盘焦点与展开状态。 */
+header.topbar .userbox:empty { display: none; }
+.more-menu [role="menuitem"]:focus-visible { outline: 2px solid #7c5cff; outline-offset: -2px; }
+
+/* 小屏也保留 AI Pro+ 主入口，其余操作从「⋯」菜单进入。 */
+body[data-layout="phone"] #btnTutor { display: inline-flex; }
+
+/* 窄屏同一行：头像/用户码可截断，所有操作按钮不可溢出或压缩文字。 */
+body[data-layout="phone"] header.topbar {
+  gap: 7px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+body[data-layout="phone"] header.topbar .spacer { display: none; }
+body[data-layout="phone"] header.topbar .logo { flex: 0 1 auto; min-width: 0; }
+body[data-layout="phone"] header.topbar .userbox { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
+body[data-layout="phone"] header.topbar .userbox > :not(.uname) { flex: 0 0 auto; }
+body[data-layout="phone"] header.topbar .userbox .btn-sm { padding: 5px 7px; font-size: 11px; white-space: nowrap; }
+body[data-layout="phone"] header.topbar .userbox .uname { flex: 0 1 auto; max-width: none; min-width: 0; }
+body[data-layout="phone"] header.topbar .userbox .unname { display: none; }
+body[data-layout="phone"] header.topbar .userbox .uhandle { font-size: 10.5px; }
 
 /* ---------------- AI 对话文件附件 ---------------- */
 .chat-attach-bar {
