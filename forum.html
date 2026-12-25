@@ -1925,6 +1925,13 @@ vague | adj. 模糊的"></textarea>
       <div class="glass" style="padding:16px">
         <h4 style="margin:0 0 8px">服务器备份</h4>
         <div class="hint" style="margin-bottom:12px">使用 SQLite 在线快照，连同用户与后台配置打包为 ZIP；建议定期下载并离线保存。</div>
+        <div class="hint" id="backupScheduleStatus" style="margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+          <label class="rememberRow" style="margin:0"><input id="backupEnabled" type="checkbox" checked><span>启用每日自动备份</span></label>
+          <input id="backupTime" type="time" value="03:00" class="btn btn-sm" aria-label="每日备份时间">
+          <input id="backupKeep" type="number" min="1" max="60" value="14" class="btn btn-sm" style="width:78px" aria-label="保留份数" title="保留份数">
+          <button class="btn btn-sm" id="btnBackupSchedule">保存自动备份设置</button>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-sm btn-primary" id="btnBackupNow">立即备份</button>
           <span id="backupMsg" class="hint"></span>
@@ -6845,7 +6852,39 @@ vague | adj. 模糊的"></textarea>
     box.textContent = '读取中…';
     const r = await adminApi('/api/backup/list');
     if (!r.ok) { box.textContent = r.error || '读取失败'; return; }
-    box.innerHTML = (r.backups || []).length ? r.backups.map(b => '<div>' + esc(b.name) + ' · ' + Math.round((b.size || 0) / 1024) + ' KB</div>').join('') : '<div>还没有服务器备份。</div>';
+    const sched = await adminApi('/api/backup/schedule');
+    if (sched.ok) {
+      const s = sched.schedule || {};
+      if ($('backupEnabled')) $('backupEnabled').checked = s.enabled !== false;
+      if ($('backupTime')) $('backupTime').value = s.time || '03:00';
+      if ($('backupKeep')) $('backupKeep').value = s.keep || 14;
+      if ($('backupScheduleStatus')) $('backupScheduleStatus').textContent = s.enabled
+        ? '每日 ' + (s.time || '03:00') + ' 自动备份，保留 ' + (s.keep || 14) + ' 份' + (s.nextBackupAt ? '；下次：' + new Date(s.nextBackupAt).toLocaleString() : '')
+        : '自动备份已关闭';
+    }
+    box.innerHTML = (r.backups || []).length ? r.backups.map(b => '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:5px 0"><span style="flex:1;min-width:170px">' + esc(b.name) + ' · ' + Math.round((b.size || 0) / 1024) + ' KB</span><a class="btn btn-sm btn-ghost" href="/api/backup/download?name=' + encodeURIComponent(b.name) + '" data-backup-download="' + esc(b.name) + '">下载</a><button class="btn btn-sm btn-ghost" data-restore-backup="' + esc(b.name) + '">恢复</button></div>').join('') : '<div>还没有服务器备份。</div>';
+    box.querySelectorAll('[data-restore-backup]').forEach(b => b.onclick = () => restoreBackup(b.dataset.restoreBackup));
+    box.querySelectorAll('[data-backup-download]').forEach(a => a.onclick = e => {
+      e.preventDefault();
+      downloadViaApi('/api/backup/download?name=' + encodeURIComponent(a.dataset.backupDownload), a.dataset.backupDownload, { admin: true });
+    });
+  }
+  async function saveBackupSchedule() {
+    const r = await adminApi('/api/backup/schedule', { method: 'POST', body: {
+      enabled: $('backupEnabled').checked, time: $('backupTime').value, keep: Number($('backupKeep').value || 14)
+    }});
+    if (!r.ok) { $('backupMsg').textContent = r.error || '保存失败'; return; }
+    $('backupMsg').textContent = '自动备份设置已保存'; loadBackupList();
+  }
+  async function restoreBackup(name) {
+    if (!confirm('从备份「' + name + '」恢复论坛数据？恢复前会自动生成当前快照。')) return;
+    if (!confirm('再次确认：恢复会覆盖当前帖子、账号与配置，确定继续？')) return;
+    const r = await adminApi('/api/backup/restore', { method: 'POST', body: { name, confirm: 'RESTORE' }});
+    if (!r.ok) { $('backupMsg').textContent = r.error || '恢复失败'; return; }
+    $('backupMsg').textContent = '已恢复 ' + name + '，请重新进入后台';
+    setAdminToken('');
+    await loadStats(); await loadList(); show('list');
+    toast('备份已恢复');
   }
   async function runBackupNow() {
     const btn = $('btnBackupNow'); if (btn) btn.disabled = true;
@@ -6872,6 +6911,7 @@ vague | adj. 模糊的"></textarea>
     on('btnTokenCreate', createToken);
     on('btnWebhookAdd', addWebhook);
     on('btnBackupNow', runBackupNow);
+    on('btnBackupSchedule', saveBackupSchedule);
     try {
       $('cmpBody').addEventListener('input', saveLocalDraft);
       $('cmpTitle').addEventListener('input', saveLocalDraft);

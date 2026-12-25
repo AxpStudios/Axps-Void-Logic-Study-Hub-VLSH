@@ -166,7 +166,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v20`; nothing uploaded until submit |
 | Personal API Tokens | `/api/tokens`, single-display `vls_` token, SHA-256 at rest, `read` (GET only) / `write` scopes, revoke and last-used time |
 | Static Python checker | `/api/code/ast-check` is AST-only and never executes submitted code; existing JS/HTML sandbox stays |
-| Online backup | Admin **Data backup** button; `backup.py` uses SQLite backup API to snapshot `forum.db` with account/admin/oauth JSONs into `../backup/VLSH-date.zip`, keeping 14 copies |
+| Online backup & restore | Admin **Data backup** supports immediate backup, download, a daily hour-minute schedule (default 03:00 local, enable/disable, retention) and confirmed restore from ZIP; a current safety snapshot is made before restore. `backup.py` uses SQLite backup API for WAL-safe snapshots with account/admin/oauth JSONs in `../backup/VLSH-date.zip`, keeping 14 copies |
 
 ### Community & UX
 
@@ -386,14 +386,14 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 26 root-level backend `.py` files / 19,984 lines (including new modules), `forum.html` 12,278 lines,
-50 test suites / 10,830 lines (`tests/`).
+**Code size:** 26 root-level backend `.py` files / 20,348 lines (including new modules), `forum.html` 12,318 lines,
+50 test suites / 10,893 lines (`tests/`).
 
 ### Module reference
 
 | Module | Lines | What it does |
 |--------|-------|--------------|
-| `serve.py` | ~5,994 | HTTP server, route table (176 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
+| `serve.py` | ~6,062 | HTTP server, route table (180 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
 | `db.py` | ~5,113 | All SQLite access (187 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights/revisions/collections/follows/tokens |
 | `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings |
 | `ai_summary.py` | ~670 | Model call layer (GLM/DeepSeek), rate limits, provider list, DeepSeek web search |

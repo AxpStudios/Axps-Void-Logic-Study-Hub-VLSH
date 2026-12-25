@@ -172,6 +172,69 @@ def main():
         # SSRF validation in endpoint_add (before any network).
         ok_ep, bad_ep = web_feeds.endpoint_add("u_a", "http://127.0.0.1/hook")
         check("webhook add rejects loopback SSRF", not ok_ep and "私网" in str(bad_ep), bad_ep)
+        # scheduler: persists enable/time/keep, executes once per local day, validates invalid values
+        import time as _time
+        bk = os.path.join(td, "sched-bk")
+        cfg = backup_mod.set_schedule(True, "04:30", 3, bk)
+        check("backup schedule persisted", cfg["enabled"] and cfg["time"] == "04:30" and cfg["keep"] == 3, cfg)
+        bad_time = False
+        try: backup_mod.set_schedule(True, "25:00", 3, bk)
+        except ValueError: bad_time = True
+        check("backup schedule rejects invalid time", bad_time)
+        at = _time.mktime((2026, 1, 2, 4, 31, 0, 0, 0, -1))
+        c0 = backup_mod.get_schedule(bk)
+        created = backup_mod.scheduler_tick(at, bk)
+        check("scheduler runs due daily backup", bool(created) and os.path.isfile(created), created)
+        check("scheduler does not run twice same day", backup_mod.scheduler_tick(at + 600, bk) is None)
+        c1 = backup_mod.get_schedule(bk)
+        check("scheduler records last day and next run", c1["lastScheduledDay"] == "2026-01-02" and c1["nextBackupAt"] > 0, c1)
+        # restore: backed up rows/users/admin JSON come back; safety snapshot preserves newer row.
+        # use the already prepared temp DB & accounts paths; add a user and post then backup, mutate then restore.
+        acct.DATA_ROOT = td
+        with open(acct.USERS_FILE, "w", encoding="utf-8") as f: json.dump({"u_a": {"id": "u_a", "name": "t_a"}}, f)
+        with open(acct.ADMINS_FILE, "w", encoding="utf-8") as f: json.dump({"names": ["t_a"]}, f)
+        bk2 = os.path.join(td, "restore-bk")
+        orig_backup_dir = os.environ.get("VLSH_BACKUP_DIR")
+        os.environ["VLSH_BACKUP_DIR"] = bk2
+        try:
+            backup_mod.DEFAULT_BACKUP_DIR = bk2
+            snap_path = backup_mod.create_backup(bk2, keep=10)
+            post_before = db._connect().execute("SELECT COUNT(*) FROM posts").fetchone()[0]
+            users_before = acct.load_users()
+            # change data after backup
+            db.insert_post(dict(p1, id="pt_post_snapshot", title="snap-only", createdAt=3000, updatedAt=3000, lastReplyAt=3000))
+            with open(acct.USERS_FILE, "w", encoding="utf-8") as f: json.dump({"u_a": {"id": "u_a", "name": "t_new"}}, f)
+            res = backup_mod.restore_backup(snap_path)
+            restore_conn = db._connect()
+            check("restore reverts DB to snapshot rows", restore_conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == post_before and res["posts"] == post_before, res)
+            check("restore reverts account and admin config", acct.load_users() == users_before and acct.admins() == ["t_a"], (acct.load_users(), acct.admins()))
+            safety = os.path.join(bk2, res["safetyBackup"])
+            safety_rows = []
+            if os.path.isfile(safety):
+                import sqlite3 as _sq, tempfile as _tf
+                with zipfile.ZipFile(safety) as sf:
+                    fd2, sp = _tf.mkstemp(suffix=".db"); os.close(fd2)
+                    try:
+                        with open(sp, "wb") as of: of.write(sf.read("forum.db"))
+                        cx = _sq.connect(sp); safety_rows = cx.execute("SELECT id FROM posts").fetchall(); cx.close()
+                    finally:
+                        for sx in (sp, sp + "-wal", sp + "-shm"):
+                            try: os.remove(sx)
+                            except OSError: pass
+            check("restore creates safety backup", os.path.isfile(safety) and ("pt_post_snapshot",) in safety_rows, safety_rows)
+            badzip = os.path.join(td, "bad.zip")
+            with open(badzip, "wb") as f: f.write(b"not a backup")
+            invalid = False
+            try: backup_mod.restore_backup(badzip)
+            except ValueError: invalid = True
+            check("invalid backup rejected without restoring", invalid and db._connect().execute("SELECT COUNT(*) FROM posts").fetchone()[0] == post_before)
+        finally:
+            if orig_backup_dir is None: os.environ.pop("VLSH_BACKUP_DIR", None)
+            else: os.environ["VLSH_BACKUP_DIR"] = orig_backup_dir
+        # scheduler tick same day / start-stop daemon safe.
+        backup_mod.stop_scheduler()
+        backup_mod.set_schedule(False, "03:00", 14, bk)
+        check("disabled scheduler does nothing", backup_mod.scheduler_tick(at + 86400, bk) is None)
 
         print("FAILED:", len(FAILS))
         return 1 if FAILS else 0

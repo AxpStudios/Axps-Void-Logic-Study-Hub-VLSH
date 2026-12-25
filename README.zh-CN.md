@@ -166,7 +166,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v20`，联网后可恢复提交；不上传未提交草稿 |
 | Personal API Token | `/api/tokens` 只显示一次 `vls_` Token，DB 存 SHA-256 摘要；`read` 只能 GET，`write` 可发帖，支持撤销及最后使用时间 |
 | Python 静态判题 | `/api/code/ast-check` 仅 AST 检查，不执行用户代码；拒绝导入、危险调用/属性，现有 HTML/JS 沙盒保持原样 |
-| 在线自动备份 | 后台「数据备份」立即备份；`backup.py` 使用 SQLite `backup()` 获取一致性快照再打包 `forum.db`、`users.json`、`admins.json`、`oauth.json` 到 `../backup/VLSH-日期.zip`，默认滚动保留 14 份 |
+| 在线自动备份与恢复 | 后台「数据备份」支持立即备份、下载、按天定时（默认每天 03:00，可改时间、启用/关闭、保留份数），并可在确认后从 ZIP 恢复；恢复前自动生成当前安全快照。`backup.py` 用 SQLite `backup()` 保证 WAL 一致性快照，一同打包 `forum.db`、`users.json`、`admins.json`、`oauth.json` 到 `../backup/VLSH-日期.zip`，默认滚动保留 14 份 |
 
 ### 社区与体验
 
@@ -386,14 +386,14 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 26 个根级 `.py` 文件 / 19,984 行（含新增模块），前端 `forum.html` 12,278 行，
-测试 50 个套件 / 10,830 行（`tests/`）。
+**代码规模：** 后端 26 个根级 `.py` 文件 / 20,348 行（含新增模块），前端 `forum.html` 12,318 行，
+测试 50 个套件 / 10,893 行（`tests/`）。
 
 ### 模块职责速查
 
 | 模块 | 行数 | 干什么 |
 |------|------|--------|
-| `serve.py` | ~5,994 | HTTP 服务、路由表（176 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
+| `serve.py` | ~6,062 | HTTP 服务、路由表（180 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
 | `db.py` | ~5,113 | 所有 SQLite 读写（187 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察/版本/合集/关注/Token |
 | `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置 |
 | `ai_summary.py` | ~670 | 模型调用层（GLM/DeepSeek）、限流、provider 清单、DeepSeek 联网搜索 |
@@ -409,8 +409,8 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | 12,278 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
-| `web_feeds.py` / `export_data.py` / `revisions.py` / `backup.py` | 新增 | RSS/Atom/Webhook、个人导出/合集/关注/PAT/AST、版本 Diff、在线备份 |
+| `forum.html` / `style.css` / `liquid-glass.js` | 12,318 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `web_feeds.py` / `export_data.py` / `revisions.py` / `backup.py` | 新增 | RSS/Atom/Webhook、个人导出/合集/关注/PAT/AST、版本 Diff、在线一致性备份、定时调度与恢复 |
 
 ---
 
@@ -570,7 +570,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-50 个测试套件（新增 `selftest_product_tools.py` 隔离数据库回归）：
+50 个测试套件（新增 `selftest_product_tools.py` 隔离数据库回归，覆盖九项工具及备份调度/恢复）：
 
 ```bash
 python tests/selftest.py              # 核心冒烟

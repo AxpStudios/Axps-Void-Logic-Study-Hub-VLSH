@@ -4709,6 +4709,72 @@ def h_POST_api_backup_now(app, ctx):
         return app._err("备份失败，请查看运行日志", 500)
 
 
+@route("GET", "/api/backup/schedule")
+def h_GET_api_backup_schedule(app, ctx):
+    if not app._require_admin():
+        return None
+    return app._ok(schedule=backup_mod.get_schedule())
+
+
+@route("POST", "/api/backup/schedule")
+def h_POST_api_backup_schedule(app, ctx):
+    a = app._require_admin()
+    if not a:
+        return None
+    if a.get("role") != "owner":
+        return app._err("只有站长可以修改自动备份", 403)
+    body = ctx["body"]
+    try:
+        cfg = backup_mod.set_schedule(bool(body.get("enabled", True)),
+                                      body.get("time", "03:00"), body.get("keep", 14))
+    except ValueError as e:
+        return app._err(str(e), 400)
+    return app._ok(schedule=cfg)
+
+
+@route("GET", "/api/backup/download")
+def h_GET_api_backup_download(app, ctx):
+    a = app._require_admin()
+    if not a:
+        return None
+    name = ctx["q"].get("name", "")
+    if not re.fullmatch(r"VLSH-[\w-]+\.zip", name or "") or "/" in name or "\\" in name:
+        return app._err("备份文件名无效", 400)
+    path = os.path.join(backup_mod.backup_dir(), name)
+    if not os.path.isfile(path):
+        return app._err("备份不存在", 404)
+    return app._send_download(path, name)
+
+
+@route("POST", "/api/backup/restore")
+def h_POST_api_backup_restore(app, ctx):
+    a = app._require_admin()
+    if not a:
+        return None
+    if a.get("role") != "owner":
+        return app._err("只有站长可以恢复备份", 403)
+    body = ctx["body"]
+    if body.get("confirm") != "RESTORE":
+        return app._err("请确认恢复：需要传 confirm=RESTORE", 400)
+    name = body.get("name", "")
+    if not re.fullmatch(r"VLSH-[\w-]+\.zip", name or "") or "/" in name or "\\" in name:
+        return app._err("备份文件名无效", 400)
+    path = os.path.join(backup_mod.backup_dir(), name)
+    if not os.path.isfile(path):
+        return app._err("备份不存在", 404)
+    try:
+        result = backup_mod.restore_backup(path)
+    except ValueError as e:
+        return app._err(str(e), 400)
+    except Exception:
+        traceback.print_exc()
+        return app._err("恢复失败，请检查备份文件和服务日志", 500)
+    # 恢复可能回滚管理员名单：清掉旧会话，强制重新解锁后台。
+    with _admin_lock:
+        _ADMIN_TOKENS.clear()
+    return app._ok(restored=True, name=name, stats=result)
+
+
 @route("GET", "/api/post/revisions")
 def h_GET_api_post_revisions(app, ctx):
     q, body = ctx["q"], ctx["body"]
@@ -5941,6 +6007,7 @@ def main():
         threading.Thread(target=srv6.serve_forever, daemon=True).start()
     except Exception:
         srv6 = None
+    backup_mod.start_scheduler()
 
     users = acct.load_users()
     # 横幅用紫色（配合 VLSH 的紫色 logo）。colorize 会在不支持 ANSI 的终端
@@ -5987,6 +6054,7 @@ def main():
             if (line or "").strip().lower() in ("stop", "q", "quit", "exit"):
                 break
     finally:
+        backup_mod.stop_scheduler()
         srv.shutdown()
 
 
