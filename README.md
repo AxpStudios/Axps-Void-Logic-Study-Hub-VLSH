@@ -79,7 +79,7 @@ copy ai_config.example.json ..\ai_config.json
 | `api_key` / `base_url` / `models` / `timeout` | Zhipu GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek (`deepseek-flash`, native image input supported) |
 | `ai_api_key` / `ai_timeout` | Shared Token8341 channel key for Claude/GPT (set in Admin → AI settings; masked in the UI) |
-| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | `claude-opus-5-5-cc` and `gpt-oss-120b` via `https://www.token8341.com/v1/chat/completions`; configure GLM for fallback |
+| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | `claude-opus-5-5` and `gpt-6-astra` via `https://www.token8341.com/v1/chat/completions`; configure GLM for fallback |
 | `vision_provider` / `glm_vision_model` | Image vision route: `deepseek` (default, native DeepSeek vision) or `glm` with `glm_vision_model`, e.g. `glm-4.6v-flash` |
 | `max_chars` | Max characters of post body sent to the AI |
 

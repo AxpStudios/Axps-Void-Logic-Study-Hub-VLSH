@@ -1854,10 +1854,10 @@ vague | adj. 模糊的"></textarea>
           <div class="hint" id="aiRelayHint">渠道未配置</div>
         </div>
         <div class="row2">
-          <div class="field"><label>Claude 模型</label><input id="claudeModelInput" value="claude-opus-5-5-cc" readonly></div>
-          <div class="field"><label>GPT 模型</label><input id="gptModelInput" value="gpt-oss-120b" readonly></div>
+          <div class="field"><label>Claude 模型</label><input id="claudeModelInput" value="claude-opus-5-5" readonly></div>
+          <div class="field"><label>GPT 模型</label><input id="gptModelInput" value="gpt-6-astra" readonly></div>
         </div>
-        <div class="hint" style="margin-bottom:10px">代理接口：<code>https://www.token8341.com/v1</code>。两档共用独立渠道 Key，与 DeepSeek 分开；需配置智谱供故障回退。</div>
+        <div class="hint" style="margin-bottom:10px">代理接口：<code>https://www.token8341.com/v1</code>。两档共用独立渠道 Key，与 DeepSeek 分开；测试不经过 GLM 回退；实际对话若渠道失败仍回退 GLM。</div>
         <div class="msg" id="aiRelayMsg" style="text-align:left"></div>
         <div class="toolbar-row">
           <button class="btn btn-sm" id="btnAiRelayTest">测试 Claude</button>
@@ -8957,10 +8957,15 @@ vague | adj. 模糊的"></textarea>
     $('dsMsg').textContent = '';
 
     const relay = (r.providers || []).find(p => p.id === 'claude') || {};
+    const gptRelay = (r.providers || []).find(p => p.id === 'gpt') || {};
     if ($('aiRelayKey')) {
       $('aiRelayKey').value = '';
+      $('claudeModelInput').value = relay.model || 'claude-opus-5-5';
+      $('gptModelInput').value = gptRelay.model || 'gpt-6-astra';
       $('aiRelayKey').placeholder = r.aiKeyHint ? '已配置，留空保持不变' : '粘贴 Token8341 渠道 Key';
-      $('aiRelayHint').textContent = relay.available ? '已配置；Claude、GPT 共用独立渠道 Key' : '尚未配置；需同时配置智谱用于回退';
+      $('aiRelayHint').textContent = (relay.available || gptRelay.available)
+        ? '渠道 Key 已保存；Claude、GPT 共用，独立于 DeepSeek。'
+        : (r.aiKeyHint ? '渠道 Key 已保存；请点下方测试确认可用模型。' : '尚未配置；Claude / GPT 测试不回退 GLM。');
       $('aiRelayMsg').textContent = '';
     }
 
@@ -9012,7 +9017,7 @@ vague | adj. 模糊的"></textarea>
     const msg = $('aiRelayMsg');
     msg.classList.remove('ok');
     const key = ($('aiRelayKey').value || '').trim();
-    const body = { claude_model: 'claude-opus-5-5-cc', gpt_model: 'gpt-oss-120b' };
+    const body = { claude_model: $('claudeModelInput').value, gpt_model: $('gptModelInput').value };
     if (key) body.ai_api_key = key;
     const r = await adminApi('/api/admin/ai', { method: 'POST', body });
     if (!r.ok) { msg.textContent = r.error || '保存失败'; return; }
@@ -9023,7 +9028,7 @@ vague | adj. 模糊的"></textarea>
   }
   async function clearRelayKey() {
     if (!confirm('清除 Claude / GPT 聚合渠道 Key？两档会暂时不可用。')) return;
-    const r = await adminApi('/api/admin/ai', { method: 'POST', body: { clear_ai_api_key: true, claude_model: 'claude-opus-5-5-cc', gpt_model: 'gpt-oss-120b' } });
+    const r = await adminApi('/api/admin/ai', { method: 'POST', body: { clear_ai_api_key: true, claude_model: $('claudeModelInput').value, gpt_model: $('gptModelInput').value } });
     const msg = $('aiRelayMsg');
     msg.classList.toggle('ok', !!r.ok);
     msg.textContent = r.ok ? '聚合渠道 Key 已清除' : (r.error || '清除失败');
@@ -9037,8 +9042,14 @@ vague | adj. 模糊的"></textarea>
     btn.disabled = true;
     try {
       const r = await adminApi('/api/admin/ai/test', { method: 'POST', body: { provider } });
-      msg.textContent = r.ok ? '连通正常 · ' + (r.model || '') + '：' + String(r.reply || '').slice(0, 80) : (r.error || '测试失败');
-      if (r.ok) msg.classList.add('ok');
+      const result = (r.results || []).find(x => x.provider === provider);
+      if (result && result.ok) {
+        msg.textContent = '连通正常 · ' + (result.requestedModel || result.model || '') +
+          ' → 实际 ' + (result.model || '？') + '：' + String(result.reply || '').slice(0, 80);
+        msg.classList.add('ok');
+      } else {
+        msg.textContent = (result && result.error) || r.error || '测试失败（未回退到 GLM）';
+      }
     } catch (e) { msg.textContent = '测试失败'; }
     finally { btn.disabled = false; }
   }

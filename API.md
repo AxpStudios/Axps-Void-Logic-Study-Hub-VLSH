@@ -768,7 +768,7 @@ GitHub 拉不到时会返回上次的数据并标 `stale: true`。
 | `GET /api/admin/logs` | 操作日志（`limit` `level` `after`） |
 | `POST /api/admin/logs/clear` | 清日志 |
 | `POST /api/admin/ai` | 改 AI 配置（`api_key` `ds_api_key` `ai_api_key`；`clear_ai_api_key` 清除聚合渠道 Key）。仅 owner，密钥不回显 |
-| `POST /api/admin/ai/test` | 测试某个后端能否调通 |
+| `POST /api/admin/ai/test` | 测试某个后端能否调通；Claude/GPT 核对实际模型，不回退 GLM |
 | `POST /api/admin/purge` | 清缓存 |
 | `POST /api/admin/clear` | 危险操作，要传 `confirm` |
 

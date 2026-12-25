@@ -4380,15 +4380,15 @@ def h_POST_api_admin_ai(app, ctx):
         if k not in body:
             continue
         v = body.get(k)
-        if v in ("claude-opus-5-5-cc", "gpt-oss-120b"):
-            cfg[k] = v
+        if isinstance(v, str) and v.strip() in ai.RELAY_ALLOWED_MODELS:
+            cfg[k] = v.strip()
         else:
-            return app._err("仅支持后台指定的 Claude / GPT 模型")
+            return app._err("仅支持已验证可用的 Claude / GPT 渠道模型")
     for k in ("claude_base_url", "gpt_base_url"):
         if k not in body:
             continue
         v = body.get(k)
-        if v not in ("", None, "https://www.token8341.com/v1/chat/completions"):
+        if not isinstance(v, str) or v not in ("", "https://www.token8341.com/v1/chat/completions"):
             return app._err("第三方接口地址固定为审批的渠道")
         if v:
             cfg[k] = v
@@ -4493,7 +4493,24 @@ def h_POST_api_admin_ai_test(app, ctx):
         return app._err("没有可用的 AI 后端", 503)
 
     results = []
+    cfg = ai.load_config()
     for prov in targets:
+        if prov in ("claude", "gpt"):
+            pc = ai.paid_provider_config(cfg, prov)
+            ok = bool(cfg.get("enabled") and pc["key"] and (cfg.get("api_key") or "").strip())
+            ok, out, meta = ai._ask_paid(cfg, prov, [{"role": "user", "content": "Reply with: OK"}],
+                                         pc["key"], 0, 64, 0.2) if ok else (False, "未配置该渠道 Key", None)
+            req_model = pc["model"]
+            actual_model = (meta or {}).get("model") or ""
+            matches = bool(actual_model.strip().lower() == req_model.strip().lower())
+            ok = bool(ok and matches)
+            results.append({"provider": prov, "ok": ok, "reply": out if ok else "",
+                            "error": "" if ok else (str(out or "实际模型与所选模型不一致") if matches else "渠道返回模型 " + (actual_model or "未知") + "，与所选 " + req_model + " 不一致"),
+                            "model": actual_model, "requestedModel": req_model,
+                            "fallback": bool(meta and not matches),
+                            "ms": (meta or {}).get("ms")})
+            continue
+        # GLM 与 DeepSeek 保留旧连通性测试；只记录本次测试，不计入用户日额度。
         ok, out, meta = ai.summarize(
             "测试", "这是一条连通性测试。请用一句话说明你收到了这条消息。",
             api_key=(body.get("api_key") or None) if prov == "glm" else None, provider=prov)
@@ -4506,14 +4523,13 @@ def h_POST_api_admin_ai_test(app, ctx):
             "ms": (meta or {}).get("ms"),
         })
 
-    # 全部失败才算失败
-    if not any(r["ok"] for r in results):
+    # 单渠道失败时保留所有失败原因；不再借旧字段把 GLM 的回复当成目标渠道成功。
+    success = [r for r in results if r["ok"]]
+    if not success:
         return app._err("；".join("%s: %s" % (r["provider"], r["error"])
                                   for r in results), 502)
     return app._ok(results=results,
-                    # 兼容旧字段
-                    reply=next((r["reply"] for r in results if r["ok"]), ""),
-                    model=next((r["model"] for r in results if r["ok"]), ""))
+                    reply=success[0]["reply"], model=success[0]["model"])
 
 @route("POST", "/api/admin/purge")
 def h_POST_api_admin_purge(app, ctx):

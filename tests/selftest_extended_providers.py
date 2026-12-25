@@ -85,11 +85,11 @@ try:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         old_cfg = ai.AI_CONFIG_FILE; ai.AI_CONFIG_FILE = os.path.join(td, 'cfg.json')
         try:
-            ai.save_config({'api_key':'dummy-zhipu-format','ai_api_key':'dummy-relay-key','ds_api_key':'dummy-ds','claude_model':'claude-opus-5-5-cc','gpt_model':'gpt-oss-120b','enabled':True,'default_provider':'glm'})
+            ai.save_config({'api_key':'dummy-zhipu-format','ai_api_key':'dummy-relay-key','ds_api_key':'dummy-ds','claude_model':'claude-opus-5-5','gpt_model':'gpt-6-astra','enabled':True,'default_provider':'glm'})
             base_cfg = ai.load_config()
             check('四个供应商可选', [x['id'] for x in ai.list_providers()] == ['glm','deepseek','claude','gpt'])
             check('密钥保存不回传', 'ai_api_key' not in json.dumps(ai.list_providers()))
-            for pid, model in [('claude','claude-opus-5-5-cc'),('gpt','gpt-oss-120b')]:
+            for pid, model in [('claude','claude-opus-5-5'),('gpt','gpt-6-astra')]:
                 cfg=dict(base_cfg)
                 cfg[pid+'_base_url'] = root+'/v1/chat/completions'
                 ai.load_config = lambda c=cfg: c
@@ -111,10 +111,20 @@ try:
                 cfg[pid+'_base_url']=root+'/500'; ai.load_config=lambda c=cfg:c; Mock.calls.clear(); start=__import__('time').time(); r=ai.ask_msgs([{'role':'user','content':'test'}],provider=pid,retries=1)
                 check('5xx 最大重试两次 '+pid, sum(c['path']=='/500' for c in Mock.calls)==2 and __import__('time').time()-start>=1 and r[0] and r[2]['provider']=='glm', (Mock.calls, r))
                 cfg[pid+'_base_url']=root+'/v1/chat/completions'; ai.load_config=lambda c=cfg:c
-            check('GPT 与 Claude 分别使用各自模型名', base_cfg['claude_model']!=base_cfg['gpt_model'] and base_cfg['gpt_model']=='gpt-oss-120b')
+            check('GPT 与 Claude 分别使用各自模型名', base_cfg['claude_model']!=base_cfg['gpt_model'] and base_cfg['gpt_model']=='gpt-6-astra')
         finally:
             ai.load_config=orig_load; ai.AI_CONFIG_FILE=old_cfg
 finally:
     srv.shutdown(); srv.server_close()
+# Migration checks against isolated cfg, including explicit alternate supported model.
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+    old_cfg = ai.AI_CONFIG_FILE; ai.AI_CONFIG_FILE = os.path.join(td, 'cfg.json')
+    try:
+        ai.save_config({'claude_model':'claude-opus-5-5-cc','gpt_model':'gpt-oss-120b'})
+        m=ai.load_config(); check('旧默认迁移到可用别名', m['claude_model']=='claude-opus-5-5' and m['gpt_model']=='gpt-6-astra', (m['claude_model'],m['gpt_model']))
+        ai.save_config({'claude_model':'claude-opus-5-4','gpt_model':'gpt-5.5'})
+        m=ai.load_config(); check('自定义及可选模型不被覆盖', m['claude_model']=='claude-opus-5-4' and m['gpt_model']=='gpt-5.5')
+        m=ai.load_config(); check('默认模型正确', ai.DEFAULT_CONFIG['claude_model']=='claude-opus-5-5' and ai.DEFAULT_CONFIG['gpt_model']=='gpt-6-astra')
+    finally: ai.AI_CONFIG_FILE=old_cfg
 print('FAILED:', len(FAILS))
 sys.exit(bool(FAILS))

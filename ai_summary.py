@@ -28,6 +28,7 @@ DEFAULT_CONFIG = {
     # "glm"      = 智谱云端 GLM-4-Flash（免费，所有登录用户都能用）
     # "deepseek" = DeepSeek 云端 deepseek-flash（要钱，只有月租用户能用）
     # 注意：deepseek 以前指本机 Ollama，现在改成云端 API，与智谱并列。
+    # 用户未显式选择引擎时可继续跟随这里的全局默认；显式选 Claude/GPT 才走新渠道。
     "default_provider": "glm",
 
     # ---- 智谱云端（免费档）
@@ -46,9 +47,9 @@ DEFAULT_CONFIG = {
     "ai_api_key": "",
     "ai_timeout": 60,
     "claude_base_url": "https://www.token8341.com/v1/chat/completions",
-    "claude_model": "claude-opus-5-5-cc",
+    "claude_model": "claude-opus-5-5",
     "gpt_base_url": "https://www.token8341.com/v1/chat/completions",
-    "gpt_model": "gpt-oss-120b",
+    "gpt_model": "gpt-6-astra",
     # 视觉输入：deepseek = 带图片时自动调用 deepseek-flash 原生多模态；空/glm = 文本模型，不发送图片块
     "vision_provider": "deepseek",
     # GLM 侧的视觉模型（用户明确选择 GLM 视觉时可配置，如 glm-4.6v-flash）；空 = 不启用视觉
@@ -64,7 +65,28 @@ RATE_MAX = 3
 _rate = {}          # uid -> [timestamp, ...]
 
 
+
+
+RELAY_ALLOWED_MODELS = ("claude-opus-5-5", "gpt-6-astra", "gpt-5.5",
+                        "claude-opus-5-5-cc", "gpt-oss-120b")
+# 旧默认在本次 Key 的渠道中返回 model_not_found，迁移到已实际验证的别名。
+# 仅迁移这两个旧默认；其它显式配置原样保留。
+RELAY_MODEL_MIGRATIONS = {
+    "claude_model": {"claude-opus-5-5-cc": "claude-opus-5-5"},
+    "gpt_model": {"gpt-oss-120b": "gpt-6-astra"},
+}
+
+
+def _migrate_relay_models(cfg):
+    for k, aliases in RELAY_MODEL_MIGRATIONS.items():
+        old = cfg.get(k)
+        if isinstance(old, str) and old.strip().lower() in aliases:
+            cfg[k] = aliases[old.strip().lower()]
+    return cfg
+
+
 def load_config():
+    """先加载默认配置再覆盖文件；旧默认别名迁移，自定义配置保留。"""
     cfg = dict(DEFAULT_CONFIG)
     try:
         with open(AI_CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -73,11 +95,12 @@ def load_config():
             cfg.update(user)
     except Exception:
         pass
-    return cfg
+    return _migrate_relay_models(cfg)
 
 
 def save_config(cfg):
-    """只落盘配置里允许出现的键，避免把别的东西写进去"""
+    """只落盘配置里允许出现的键；旧渠道别名仅迁移旧默认。"""
+    cfg = _migrate_relay_models(dict(cfg))
     keys = ("enabled", "default_provider", "base_url", "models", "api_key",
             "timeout", "ds_base_url", "ds_model", "ds_api_key", "ds_timeout",
             "max_chars", "vision_provider", "glm_vision_model",
