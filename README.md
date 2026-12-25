@@ -153,6 +153,21 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Post auto-tags + concepts | After posting, local keyword match first, then GLM returns `{tags, concepts}`; concepts go to `post_concepts`, generated once per content fingerprint |
 | Code sandbox error explainer | Run html/js and capture `window.onerror` / `console.error`; send error stack + code to GLM, get cause + fix + corrected code, cached per user + code hash + error text (24h) |
 
+### Personal data, community & automation (new)
+
+| Feature | Implementation |
+|---------|----------------|
+| RSS / Atom | `/rss.xml`, `/atom.xml` with `category` / `tag` / `author` filters; plain-Python XML |
+| Webhooks | `post.new`, `post.updated`, `daily.question`, `answer.accepted`; per-user destinations with HMAC secret and SSRF protection |
+| Card exports | CSV, Anki CSV and Markdown for flashcards, words and texts; one-click ZIP with posts, bookmarks, points, weekly report |
+| Revision history & Diff | Append-only `post_revisions`, unified line diff on post detail, restore keeps a new revision |
+| Learning collections | Public/private collections with ordering and Markdown export |
+| Author pages, follow & feed | Public timeline/profile, badges, public collections, `follows` and following-only feed |
+| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v20`; nothing uploaded until submit |
+| Personal API Tokens | `/api/tokens`, single-display `vls_` token, SHA-256 at rest, `read` (GET only) / `write` scopes, revoke and last-used time |
+| Static Python checker | `/api/code/ast-check` is AST-only and never executes submitted code; existing JS/HTML sandbox stays |
+| Online backup | Admin **Data backup** button; `backup.py` uses SQLite backup API to snapshot `forum.db` with account/admin/oauth JSONs into `../backup/VLSH-date.zip`, keeping 14 copies |
+
 ### Community & UX
 
 | Feature | Detail |
@@ -362,7 +377,7 @@ VLSH/
 ├── web_search.py       web search
 ├── attachments.py      upload validation and storage
 ├── launch.py / .start.*  multi-platform entry points
-├── tests/              49 self-test suites
+├── tests/              50 self-test suites
 ├── tools/              dev tools (push, package, cleanup, migrate)
 ├── assets/             icons, brand vectors, self-hosted fonts
 ├── vendor/             third-party (KaTeX, highlight.js, Mermaid)
@@ -371,15 +386,15 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 21 backend files / 18,570 lines, `forum.html` 11,925 lines,
-49 test suites / 10,498 lines (`tests/`).
+**Code size:** 26 root-level backend `.py` files / 19,984 lines (including new modules), `forum.html` 12,278 lines,
+50 test suites / 10,830 lines (`tests/`).
 
 ### Module reference
 
 | Module | Lines | What it does |
 |--------|-------|--------------|
-| `serve.py` | ~5,441 | HTTP server, route table (152 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
-| `db.py` | ~4,939 | All SQLite access (185 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights |
+| `serve.py` | ~5,994 | HTTP server, route table (176 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
+| `db.py` | ~5,113 | All SQLite access (187 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights/revisions/collections/follows/tokens |
 | `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings |
 | `ai_summary.py` | ~670 | Model call layer (GLM/DeepSeek), rate limits, provider list, DeepSeek web search |
 | `ai_tools.py` | ~716 | Post tools: quiz, cards, keywords, related, translate, dictionary, variants, examples |
@@ -400,7 +415,7 @@ VLSH/
 
 ## Data Model
 
-SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **43 tables** (excluding FTS internal shadow tables), grouped by purpose:
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **49 tables** (including 7 tool tables; excluding `sqlite_sequence` and FTS internal shadow tables), grouped by purpose:
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
@@ -543,7 +558,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons), brand vectors (`brand/`), self-hosted fonts and licences (`fonts/`) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 49 self-test suites (10,498 lines total) |
+| `tests/` | Yes | 50 self-test suites (10,498 lines total) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style

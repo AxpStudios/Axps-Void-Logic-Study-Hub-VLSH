@@ -90,6 +90,10 @@ import billing                    # noqa: E402
 import github_data      # noqa: E402
 import mindmap          # noqa: E402
 import rag                        # noqa: E402
+import web_feeds                  # noqa: E402
+import export_data                # noqa: E402
+import revisions                  # noqa: E402
+import backup as backup_mod       # noqa: E402
 import colorlog as cl             # noqa: E402
 
 
@@ -359,6 +363,7 @@ def public_user(u):
         "admin": bool(role),           # 兼容旧字段
         "role": role or "",            # 'owner' / 'admin' / ''
         "isOwner": role == "owner",
+        "publicBlog": bool((u.get("settings") or {}).get("publicBlog", True)),
     }
 
 
@@ -1100,6 +1105,7 @@ _INSIGHT_TTL = 30
 # 这样任何时刻代码都能跑，不用等全部搬完。
 
 _ROUTES = {}
+_RSS_CACHE = {}
 
 
 def route(method, path):
@@ -2373,6 +2379,11 @@ def h_GET_api_daily(app, ctx):
                 src.get("difficulty", "medium"),
                 "ai" if gen else "builtin", grade=grade)
             g = db_mod.daily_get(date_str, grade)
+            if g:
+                web_feeds.notify_async(web_feeds.enqueue_event(
+                    "daily.question", date_str + ":" + grade,
+                    {"date": date_str, "grade": grade, "title": g.get("title", ""), "body": g.get("body", "")},
+                    key="daily.question:" + date_str + ":" + grade))
     if not g:
         return app._err("今天还没有题目", 404)
 
@@ -2938,6 +2949,16 @@ def h_POST_api_post_accept(app, ctx):
         return app._err(res, code)
     print("   [接纳] %s 采纳了 %s/%s" % (u.get("name"), pid, rid),
           flush=True)
+    try:
+        post = db_mod.get_post(pid) or {}
+        reply = db_mod.get_reply(rid) or {}
+        web_feeds.notify_async(web_feeds.enqueue_event(
+            "answer.accepted", pid + ":" + rid,
+            {"postId": pid, "replyId": rid, "title": post.get("title", ""),
+             "answerAuthor": reply.get("name", ""), "answer": (reply.get("body") or "")[:500]},
+            key="answer.accepted:" + pid + ":" + rid))
+    except Exception:
+        traceback.print_exc()
     # 回答者的「被采纳」徽章 + 楼主的「已解决」徽章都要查
     try:
         _ans = db_mod._connect().execute(
@@ -4500,6 +4521,14 @@ def h_POST_api_post(app, ctx):
     if g.get("verdict") != "ok":
         print("   [guard] 放行但存疑（%s）：%s" % (g["verdict"], g.get("reason", "")[:40]),
               flush=True)
+    try:
+        web_feeds.notify_async(web_feeds.enqueue_event(
+            "post.new", p.get("id", ""),
+            {"postId": p.get("id", ""), "title": p.get("title", ""), "author": p.get("name", ""),
+             "category": p.get("category", ""), "tags": p.get("tags", [])},
+            key="post.new:" + p.get("id", "")))
+    except Exception:
+        traceback.print_exc()
     # 正文里 @ 到的人发通知
     try:
         n = notify_mentions(p.get("title", "") + "\n" + p.get("body", ""),
@@ -4532,6 +4561,13 @@ def h_POST_api_post_update(app, ctx):
                             videos=body.get("videos") if "videos" in body else None)
     if err:
         return app._err(err, 403 if "无权" in err else 400)
+    # 内容真的改了才推送；置顶/锁定不刷订阅噪声。
+    before = next((r for r in revisions.list_revisions(pid) if r.get("version", 0) >= 0), None)
+    if any(k in body for k in ("title", "body", "category", "tags")) and before is not None:
+        web_feeds.notify_async(web_feeds.enqueue_event(
+            "post.updated", pid + ":" + str(p.get("updatedAt", "")),
+            {"postId": pid, "title": p.get("title", ""), "author": p.get("name", "")},
+            key="post.updated:" + pid + ":" + str(p.get("updatedAt", ""))))
     return app._ok(post=p)
 
 @route("POST", "/api/replies")
@@ -4635,6 +4671,277 @@ def h_DELETE_api_chat_session(app, ctx):
     if not ok:
         return app._err("会话不存在", 404)
     return app._ok()
+
+@route("POST", "/api/auth/revoke-all")
+def h_POST_api_auth_revoke_all(app, ctx):
+    u = app._need_user()
+    if not u:
+        return None
+    try:
+        acct.revoke_all_tokens(u["id"])
+    except AttributeError:
+        lk = getattr(acct, "_lock", None)
+        if lk:
+            with lk:
+                for k in [k for k, v in acct._tokens.items() if v.get("uid") == u["id"]]:
+                    acct._tokens.pop(k, None)
+    return app._ok()
+
+
+@route("GET", "/api/backup/list")
+def h_GET_api_backup_list(app, ctx):
+    if not app._require_admin():
+        return None
+    return app._ok(backups=backup_mod.list_backups(), dir=backup_mod.backup_dir())
+
+
+@route("POST", "/api/backup/now")
+def h_POST_api_backup_now(app, ctx):
+    a = app._require_admin()
+    if not a:
+        return None
+    try:
+        path = backup_mod.create_backup()
+        return app._ok(name=os.path.basename(path), path=path, size=os.path.getsize(path),
+                       backups=backup_mod.list_backups())
+    except Exception:
+        traceback.print_exc()
+        return app._err("备份失败，请查看运行日志", 500)
+
+
+@route("GET", "/api/post/revisions")
+def h_GET_api_post_revisions(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    pid = q.get("id", "")
+    if not fm.get_post(pid):
+        return app._err("帖子不存在", 404)
+    return app._ok(revisions=revisions.list_revisions(pid))
+
+
+@route("GET", "/api/post/diff")
+def h_GET_api_post_diff(app, ctx):
+    q, body = ctx["q"], ctx["body"]
+    pid = q.get("id", "")
+    if not fm.get_post(pid):
+        return app._err("帖子不存在", 404)
+    old = q.get("old") or q.get("from")
+    new = q.get("new") or q.get("to")
+    return app._ok(diff=revisions.diff_revisions(pid, old, new),
+                   revisions=revisions.list_revisions(pid))
+
+
+@route("POST", "/api/post/revisions/restore")
+def h_POST_api_post_revisions_restore(app, ctx):
+    body = ctx["body"]; pid = (body.get("id") or "").strip()
+    u = app._need_user()
+    if not u:
+        return None
+    p = fm.get_post(pid)
+    if not p:
+        return app._err("帖子不存在", 404)
+    a = resolve_admin(app._admin_token())
+    role = a["role"] if a else acct.role_of(u["name"])
+    if p.get("uid") != u["id"] and role not in ("admin", "owner"):
+        return app._err("无权修改", 403)
+    newp, err = revisions.restore_revision(pid, u["id"], body.get("version"))
+    if err:
+        return app._err(err, 404 if "版本" in err else 400)
+    web_feeds.notify_async(web_feeds.enqueue_event(
+        "post.updated", pid + ":" + str(newp.get("updatedAt", "")),
+        {"postId": pid, "title": newp.get("title", ""), "author": newp.get("name", "")},
+        key="post.updated:" + pid + ":" + str(newp.get("updatedAt", ""))))
+    return app._ok(post=newp)
+
+
+@route("GET", "/api/collections")
+def h_GET_api_collections(app, ctx):
+    q = ctx["q"]; u = app._user()
+    return app._ok(collections=export_data.collection_list(u["id"] if u else None,
+                   public=(q.get("scope") == "public")))
+
+
+@route("GET", "/api/collection")
+def h_GET_api_collection(app, ctx):
+    u = app._user()
+    ok, col = export_data.collection_get(ctx["q"].get("id", ""), u["id"] if u else None)
+    return app._ok(collection=col) if ok else app._err("合集不存在", 404)
+
+
+@route("POST", "/api/collections")
+def h_POST_api_collections(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    ok, res = export_data.collection_add(u["id"], body.get("title", ""),
+            body.get("description", ""), bool(body.get("isPublic", True)))
+    return app._ok(collection=res) if ok else app._err(res, 400)
+
+
+@route("POST", "/api/collections/update")
+def h_POST_api_collections_update(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    ok, res = export_data.collection_update(u["id"], body.get("id", ""),
+            {k: body[k] for k in ("title", "description", "isPublic") if k in body})
+    return app._ok(collection=res) if ok else app._err(res, 403 if "无权" in str(res) else 400)
+
+
+@route("POST", "/api/collections/items")
+def h_POST_api_collections_items(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    ok, res = export_data.collection_items_set(u["id"], body.get("id", ""), body.get("items", []))
+    return app._ok(message=res, collection=export_data.collection_get(body.get("id", ""), u["id"])[1]) if ok else app._err(res, 400)
+
+
+@route("POST", "/api/collections/delete")
+def h_POST_api_collections_delete(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    ok, res = export_data.collection_delete(u["id"], ctx["body"].get("id", ""))
+    return app._ok(message=res) if ok else app._err(res, 403)
+
+
+@route("GET", "/api/collections/export")
+def h_GET_api_collections_export(app, ctx):
+    u = app._user()
+    data = export_data.collection_export_markdown(ctx["q"].get("id", ""), u["id"] if u else None)
+    if data is None: return app._err("合集不存在", 404)
+    name = "collection.md"
+    return app._send_bytes(data, "text/markdown; charset=utf-8", download=name)
+
+
+def _user_by_id(uid):
+    u = acct.load_users().get(uid)
+    if not u: return None
+    return {"id": uid, "name": u.get("name", ""), "handle": u.get("handle", ""), "bio": u.get("bio", "")}
+
+
+@route("POST", "/api/follow")
+def h_POST_api_follow(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    target = (body.get("uid") or "").strip()
+    if not target or not _user_by_id(target):
+        return app._err("用户不存在", 404)
+    ok, res = export_data.follow(u["id"], target, bool(body.get("on", True)))
+    return app._ok(**res) if ok else app._err(res, 400)
+
+
+@route("GET", "/api/feed")
+def h_GET_api_feed(app, ctx):
+    q = ctx["q"]; u = app._user()
+    scope = q.get("scope", "")
+    uid = (q.get("uid") or "").strip()
+    if scope == "following":
+        if not u: return app._err("请先登录", 401)
+        items = export_data.public_timeline(None, viewer=u["id"], page=q.get("page", 1), size=q.get("size", 20))
+    else:
+        items = export_data.public_timeline(uid or None, viewer=u["id"] if u else None,
+                                            page=q.get("page", 1), size=q.get("size", 20))
+    return app._ok(posts=items)
+
+
+@route("GET", "/api/user/public")
+def h_GET_api_user_public(app, ctx):
+    q = ctx["q"]; uid = (q.get("uid") or q.get("name") or "").strip()
+    if not uid: return app._err("缺少用户", 400)
+    rec = _user_by_id(uid)
+    if not rec:
+        for cid, row in acct.load_users().items():
+            if row.get("name") == uid or (row.get("handle") or "").lower() == uid.lower():
+                rec = {"id": cid, "name": row.get("name", ""), "handle": row.get("handle", ""), "bio": row.get("bio", "")}; break
+    if not rec: return app._err("用户不存在", 404)
+    rec["posts"] = export_data.public_timeline(rec["id"], app._user()["id"] if app._user() else None, 1, 20)
+    rec["collections"] = [c for c in export_data.collection_list() if c["uid"] == rec["id"] and c["isPublic"]]
+    # 只包含公开合集，且仅返回作者公开基本资料，绝不能把账号完整记录发给前端。
+    rec.pop("email", None); rec.pop("phone", None)
+    rec["followers"] = int(db_mod._connect().execute("SELECT COUNT(*) FROM follows WHERE followeeUid=?", (rec["id"],)).fetchone()[0])
+    v = app._user()
+    rec["following"] = bool(v and db_mod._connect().execute("SELECT 1 FROM follows WHERE followerUid=? AND followeeUid=?", (v["id"], rec["id"])).fetchone())
+    rec["badges"] = [dict(r) for r in db_mod._connect().execute("SELECT badgeId, earnedAt FROM badges WHERE uid=? ORDER BY earnedAt DESC", (rec["id"],)).fetchall()]
+    return app._ok(user=rec)
+
+
+@route("GET", "/api/tokens")
+def h_GET_api_tokens(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    return app._ok(tokens=export_data.pat_list(u["id"]))
+
+
+@route("POST", "/api/tokens")
+def h_POST_api_tokens(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    if not acct.verify_password(body.get("password") or "", u.get("salt", ""), u.get("hash", "")):
+        return app._err("密码不正确", 403)
+    ok, res = export_data.pat_create(u["id"], body.get("name", ""), body.get("scope", "read"))
+    return app._ok(token=res) if ok else app._err(res, 400)
+
+
+@route("POST", "/api/tokens/revoke")
+def h_POST_api_tokens_revoke(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    return app._ok(revoked=export_data.pat_revoke(u["id"], ctx["body"].get("id", "")))
+
+
+@route("GET", "/api/webhooks")
+def h_GET_api_webhooks(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    return app._ok(endpoints=web_feeds.endpoint_list(u["id"]), events=list(web_feeds.EVENT_TYPES))
+
+
+@route("POST", "/api/webhooks")
+def h_POST_api_webhooks(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    ok, res = web_feeds.endpoint_add(u["id"], body.get("url", ""), body.get("events"), body.get("secret", ""))
+    return app._ok(endpoint=res) if ok else app._err(res, 400)
+
+
+@route("POST", "/api/webhooks/delete")
+def h_POST_api_webhooks_delete(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    return app._ok(deleted=web_feeds.endpoint_delete(u["id"], ctx["body"].get("id", "")))
+
+
+@route("GET", "/api/export/cards")
+def h_GET_api_export_cards(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    q = ctx["q"]; kind = q.get("kind", "all")
+    if kind not in ("all", "flash", "word", "text"): return app._err("kind 无效", 400)
+    fmt = q.get("format", "csv")
+    if fmt == "csv": return app._send_bytes(export_data.card_csv(u["id"], kind), "text/csv; charset=utf-8", "vls-cards.csv")
+    if fmt == "anki": return app._send_bytes(export_data.card_anki_csv(u["id"], kind), "text/csv; charset=utf-8", "vls-anki.csv")
+    if fmt == "markdown" or fmt == "md": return app._send_bytes(export_data.card_markdown(u["id"], kind), "text/markdown; charset=utf-8", "vls-cards.md")
+    return app._err("format 无效", 400)
+
+
+@route("GET", "/api/export/me")
+def h_GET_api_export_me(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    data = export_data.personal_zip(u["id"])
+    return app._send_bytes(data, "application/zip", "vls-export-%s.zip" % time.strftime("%Y%m%d"))
+
+
+@route("POST", "/api/code/ast-check")
+def h_POST_api_code_ast_check(app, ctx):
+    u = app._need_user()
+    if not u: return None
+    body = ctx["body"]
+    return app._ok(**export_data.ast_check(body.get("code", ""), body.get("name", "")))
+
 
 @route("DELETE", "/api/admin/user")
 def h_DELETE_api_admin_user(app, ctx):
@@ -4822,7 +5129,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _user(self):
         try:
-            return acct.resolve_token(self._token())
+            tok = self._token()
+            uid = self._pat_token()
+            if uid:
+                return acct.load_users().get(uid)
+            if tok and tok.startswith("vls_"):
+                return None
+            return acct.resolve_token(tok)
+        except Exception:
+            return None
+
+    def _pat_token(self, need_write=False):
+        h = self.headers.get("Authorization") or ""
+        tok = h[7:].strip() if h.lower().startswith("bearer ") else (self._query().get("token") or "")
+        if not tok.startswith("vls_"):
+            return None
+        try:
+            return export_data.pat_resolve(tok, need_write=need_write)
         except Exception:
             return None
 
@@ -5005,6 +5328,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         try:
+            if path in ("/rss.xml", "/atom.xml", "/feed.rss", "/feed.atom"):
+                fmt = "atom" if path in ("/atom.xml", "/feed.atom") else "rss"
+                q = self._query()
+                filt = tuple((kt, str(q.get(kt) or "").strip()[:120]) for kt in ("category", "tag", "author"))
+                kv = urllib.parse.urlencode({kt: v for kt, v in filt if v})
+                ck = (fmt, kv)
+                now = time.time()
+                hit = _RSS_CACHE.get(ck)
+                if hit is None or now - hit[0] > 60:
+                    generator = web_feeds.build_atom if fmt == "atom" else web_feeds.build_rss
+                    hit = (now, generator(self._site_base(), *[v for _, v in filt]))
+                    _RSS_CACHE[ck] = hit
+                ctype = "application/atom+xml; charset=utf-8" if fmt == "atom" else "application/rss+xml; charset=utf-8"
+                return self._send_compressed(hit[1], ctype, cache="no-cache")
             # 附件下载必须**排在 /api/ 前面** —— 否则会被 _api_get 接走返回 404，
             # 因为 _api_get 里没有 /api/file/ 这条路由。
             if path.startswith("/api/file/"):
@@ -5170,6 +5507,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                         break
         except OSError:
             pass
+        return True
+
+    def _send_bytes(self, data, ctype, download=None):
+        """发送内存/文件字节，供受保护的报告、合集 Markdown 和压缩包下载。"""
+        self._cache_set = False
+        try:
+            head = {
+                "Content-Type": ctype,
+                "Content-Length": str(len(data)),
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            }
+            if download:
+                safe = re.sub(r"[^\x20-\x7e]", "_", download) or "download"
+                head["Content-Disposition"] = 'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (
+                    safe, urllib.parse.quote(download, safe=""))
+            self.send_response(200)
+            for k, v in head.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self._write_body(data)
+        except OSError:
+            self.close_connection = True
         return True
 
     def _serve_static(self, rel):
@@ -5345,6 +5705,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     # ---------------------------------------------------------------- API: POST
     def _api_post(self, path, body, q):
+        # 个人 PAT 的只读作用域不能借任何 POST（包括删除、改密码、出 AI 任务）越权。
+        if self._token().startswith("vls_"):
+            if not self._pat_token(need_write=False):
+                return self._err("Token 无效或已撤销", 401)
+            if not self._pat_token(need_write=True):
+                return self._err("只读 Token 不能执行写操作", 403)
         handler = _ROUTES.get(("POST", path))
         if handler is not None:
             return handler(self, {"q": q, "body": body})
@@ -5453,6 +5819,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     # ---------------------------------------------------------------- API: DELETE
     def _api_delete(self, path, q):
+        if self._token().startswith("vls_"):
+            if not self._pat_token(need_write=False):
+                return self._err("Token 无效或已撤销", 401)
+            if not self._pat_token(need_write=True):
+                return self._err("只读 Token 不能执行删除", 403)
         handler = _ROUTES.get(("DELETE", path))
         if handler is not None:
             return handler(self, {"q": q, "body": {}})

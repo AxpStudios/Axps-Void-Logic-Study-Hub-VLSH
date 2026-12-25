@@ -153,6 +153,21 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 帖子自动标签 + 知识点 | 发帖后本地关键词匹配现有标签，匹配不到再调 GLM 输出 `{tags, concepts}`；`concepts` 存 `post_concepts`，按内容指纹只生成一次 |
 | 代码沙盒报错解释 | 运行 html/js 时捕获 `window.onerror` / `console.error`，把错误栈 + 代码块交给 GLM，返回原因 + 修复建议 + 改好的代码，按用户 + 代码 hash + 错误文本缓存（24h） |
 
+### 个人数据、社区与自动化（新增）
+
+| 功能 | 实现 |
+|------|------|
+| RSS / Atom | `/rss.xml`、`/atom.xml`，可按 `category` / `tag` / `author` 过滤；纯 Python 拼 XML，无 AI 调用 |
+| Webhook | 新帖、帖子更新、每日一题、采纳回答四类事件；个人可配置公网 HTTP(S) 目的地与 HMAC 签名，拒绝本机/私网目标避免 SSRF |
+| 卡片导出 | 错题/单词/课文导出 CSV、Anki 导入 CSV、Markdown；个人一键 ZIP 导出帖子、收藏、积分流水、错题与周报 |
+| 版本历史与 Diff | 发帖/编辑追加 `post_revisions`，详情页逐行 unified diff，可恢复旧版本且保留当前快照 |
+| 学习专栏 | 创建公开或私有合集、帖子排序、整本 Markdown 导出；私密合集仅作者可见 |
+| 个人主页、关注与动态 | 公开时间线、代表作、徽章和公开专栏；`follows` 关注作者并在个人中心查看关注动态 |
+| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v20`，联网后可恢复提交；不上传未提交草稿 |
+| Personal API Token | `/api/tokens` 只显示一次 `vls_` Token，DB 存 SHA-256 摘要；`read` 只能 GET，`write` 可发帖，支持撤销及最后使用时间 |
+| Python 静态判题 | `/api/code/ast-check` 仅 AST 检查，不执行用户代码；拒绝导入、危险调用/属性，现有 HTML/JS 沙盒保持原样 |
+| 在线自动备份 | 后台「数据备份」立即备份；`backup.py` 使用 SQLite `backup()` 获取一致性快照再打包 `forum.db`、`users.json`、`admins.json`、`oauth.json` 到 `../backup/VLSH-日期.zip`，默认滚动保留 14 份 |
+
 ### 社区与体验
 
 | 功能 | 说明 |
@@ -371,15 +386,15 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 21 个文件 / 18,570 行，前端 `forum.html` 11,925 行，
-测试 49 个套件 / 10,498 行（`tests/`）。
+**代码规模：** 后端 26 个根级 `.py` 文件 / 19,984 行（含新增模块），前端 `forum.html` 12,278 行，
+测试 50 个套件 / 10,830 行（`tests/`）。
 
 ### 模块职责速查
 
 | 模块 | 行数 | 干什么 |
 |------|------|--------|
-| `serve.py` | ~5,441 | HTTP 服务、路由表（152 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
-| `db.py` | ~4,939 | 所有 SQLite 读写（185 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察 |
+| `serve.py` | ~5,994 | HTTP 服务、路由表（176 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
+| `db.py` | ~5,113 | 所有 SQLite 读写（187 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察/版本/合集/关注/Token |
 | `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置 |
 | `ai_summary.py` | ~670 | 模型调用层（GLM/DeepSeek）、限流、provider 清单、DeepSeek 联网搜索 |
 | `ai_tools.py` | ~716 | 帖子级工具：出题、复习卡、关键词、相关推荐、翻译、查词、变式题、例句 |
@@ -394,13 +409,14 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,925 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | 12,278 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `web_feeds.py` / `export_data.py` / `revisions.py` / `backup.py` | 新增 | RSS/Atom/Webhook、个人导出/合集/关注/PAT/AST、版本 Diff、在线备份 |
 
 ---
 
 ## 数据模型
 
-SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**43 张表**（不含 FTS 的内部 shadow 表），按用途分：
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**49 张表**（含 7 张扩展工具表，不含 `sqlite_sequence` 与 FTS 内部 shadow 表），按用途分：
 
 | 组 | 表 | 用途 |
 |----|----|------|
@@ -554,7 +570,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-49 个测试套件：
+50 个测试套件（新增 `selftest_product_tools.py` 隔离数据库回归）：
 
 ```bash
 python tests/selftest.py              # 核心冒烟

@@ -496,6 +496,94 @@ CREATE TABLE IF NOT EXISTS user_daily_picks (
     createdAt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uid, day)
 );
 
+-- 帖子版本：每次发稿/内容编辑追加一行，不因删帖丢失副本。
+CREATE TABLE IF NOT EXISTS post_revisions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    postId      TEXT NOT NULL,
+    version     INTEGER NOT NULL DEFAULT 1,
+    uid         TEXT NOT NULL DEFAULT '',
+    title       TEXT NOT NULL DEFAULT '',
+    body        TEXT NOT NULL DEFAULT '',
+    category    TEXT NOT NULL DEFAULT 'general',
+    tags        TEXT NOT NULL DEFAULT '[]',
+    files       TEXT NOT NULL DEFAULT '[]',
+    createdAt   INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(postId, version)
+);
+CREATE INDEX IF NOT EXISTS idx_post_revisions_post ON post_revisions(postId, version DESC);
+
+-- 学习专题 / 专栏合集：排序权重越大越靠前，私密合集不出现在他人接口。
+CREATE TABLE IF NOT EXISTS collections (
+    id          TEXT PRIMARY KEY,
+    uid         TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    isPublic    INTEGER NOT NULL DEFAULT 1,
+    createdAt   INTEGER NOT NULL DEFAULT 0,
+    updatedAt   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_collections_public ON collections(isPublic, updatedAt DESC);
+CREATE TABLE IF NOT EXISTS collection_items (
+    collectionId TEXT NOT NULL,
+    postId       TEXT NOT NULL,
+    sortOrder    INTEGER NOT NULL DEFAULT 0,
+    addedAt      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (collectionId, postId)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_items_order ON collection_items(collectionId, sortOrder DESC, addedAt);
+
+-- 关注关系：followee 是关注的人，粉丝数是反向查询。
+CREATE TABLE IF NOT EXISTS follows (
+    followerUid TEXT NOT NULL,
+    followeeUid TEXT NOT NULL,
+    createdAt   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (followerUid, followeeUid),
+    CHECK (followerUid <> followeeUid)
+);
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followeeUid, createdAt DESC);
+
+-- 个人 API Token：只存 SHA-256 摘要，明文只在创建时返回一次。
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id           TEXT PRIMARY KEY,
+    uid          TEXT NOT NULL,
+    name         TEXT NOT NULL DEFAULT '',
+    scope        TEXT NOT NULL DEFAULT 'read',
+    tokenHash    TEXT NOT NULL UNIQUE,
+    createdAt    INTEGER NOT NULL DEFAULT 0,
+    lastUsedAt   INTEGER NOT NULL DEFAULT 0,
+    revokedAt    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_uid ON api_tokens(uid, createdAt DESC);
+
+-- 每用户每天每事件去重，避免补发/重试导致重复 Webhook。
+CREATE TABLE IF NOT EXISTS webhook_events (
+    eventKey   TEXT PRIMARY KEY,
+    eventType  TEXT NOT NULL,
+    payload    TEXT NOT NULL DEFAULT '{}',
+    createdAt  INTEGER NOT NULL DEFAULT 0,
+    deliveredAt INTEGER NOT NULL DEFAULT 0,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    lastError  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_events_time ON webhook_events(createdAt DESC);
+
+-- 用户自己的 Webhook 目的地；SSRF 过滤在投递前执行，不保存密钥到日志。
+CREATE TABLE IF NOT EXISTS webhook_endpoints (
+    id         TEXT PRIMARY KEY,
+    uid        TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    secret     TEXT NOT NULL DEFAULT '',
+    events     TEXT NOT NULL DEFAULT '[]',
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    createdAt  INTEGER NOT NULL DEFAULT 0,
+    lastStatus INTEGER NOT NULL DEFAULT 0,
+    lastAt     INTEGER NOT NULL DEFAULT 0,
+    lastError  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_uid ON webhook_endpoints(uid, enabled);
+
+-- RSS / Atom 发布缓存：由数据库写入时间戳生成，不依赖缓存文件。
+CREATE INDEX IF NOT EXISTS idx_posts_feed_time ON posts(createdAt DESC, updatedAt DESC);
 """
 
 
@@ -629,6 +717,21 @@ def _migrate(conn):
             "ALTER TABLE flashcards ADD COLUMN variant_of TEXT NOT NULL DEFAULT ''")
         print("   [db] flashcards 补列：variant_of", flush=True)
 
+    # 老库也保留发稿初始版本，绝不因升级丢失上下文。
+    try:
+        missing = conn.execute(
+            "SELECT p.id, p.uid, p.title, p.body, p.category, p.tags, p.files, p.createdAt "
+            "FROM posts p WHERE NOT EXISTS (SELECT 1 FROM post_revisions r WHERE r.postId=p.id)"
+        ).fetchall()
+        for p in missing:
+            conn.execute(
+                "INSERT INTO post_revisions (postId, version, uid, title, body, category, tags, files, createdAt) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (p["id"], 1, p["uid"], p["title"], p["body"], p["category"],
+                 p["tags"] or "[]", p["files"] or "[]", p["createdAt"]))
+    except Exception:
+        pass
+
 
 # 搜索用的索引：title/body/tags 一起搜，用 LIKE 就够（几千条量级）
 SEARCH_COLS = "title || char(10) || body || char(10) || tags || char(10) || name"
@@ -754,6 +857,7 @@ FIELD_DEFAULT = {
     "aiSummary": "", "aiModel": "", "aiAt": 0, "aiFingerprint": "",
     "tags": [], "images": [], "videos": [], "files": [],
     "pinned": False, "locked": False, "replyCount": 0, "body": "",
+    "kind": "discuss", "acceptedReplyId": "", "solvedAt": 0,
 }
 
 
@@ -907,6 +1011,28 @@ def _fts_del(conn, pid):
     conn.execute("DELETE FROM posts_fts WHERE postId=?", (pid,))
 
 
+def post_revision_snapshot(conn, pid, uid=None):
+    """把帖子的当前可读版本追加为 revision。只追加内容变化，不重复记空操作。"""
+    row = conn.execute(
+        "SELECT id, uid, title, body, category, tags, files FROM posts WHERE id=?", (pid,)
+    ).fetchone()
+    if not row:
+        return None
+    latest = conn.execute(
+        "SELECT title, body, category, tags, files, version FROM post_revisions "
+        "WHERE postId=? ORDER BY version DESC LIMIT 1", (pid,)
+    ).fetchone()
+    current = (row["title"], row["body"], row["category"], row["tags"] or "[]", row["files"] or "[]")
+    if latest and tuple(latest[k] for k in ("title", "body", "category", "tags", "files")) == current:
+        return int(latest["version"])
+    version = int(latest["version"]) + 1 if latest else 1
+    conn.execute(
+        "INSERT INTO post_revisions (postId, version, uid, title, body, category, tags, files, createdAt) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (pid, version, uid or row["uid"], *current, int(time.time() * 1000)))
+    return version
+
+
 def fts_search(q, limit=50):
     """
     FTS 检索，返回 (ok, postId 列表 或 错误)。
@@ -950,6 +1076,7 @@ def insert_post(p):
         _c = _connect()
         _fts_put(_c, p["id"], p.get("title", ""), p.get("body", ""),
                  p.get("tags", ""), p.get("name", ""))
+        post_revision_snapshot(_c, p["id"], p.get("uid"))
         _c.commit()
 
 
@@ -985,6 +1112,7 @@ def update_post_row(pid, fields):
         ).fetchone()
         if row:
             _fts_put(_c, pid, row["title"], row["body"], row["tags"], row["name"])
+            post_revision_snapshot(_c, pid)
             _c.commit()
 
 
@@ -993,6 +1121,7 @@ def delete_post_row(pid):
     with _write_lock:
         conn = _connect()
         conn.execute("DELETE FROM replies WHERE postId=?", (pid,))
+        conn.execute("DELETE FROM collection_items WHERE postId=?", (pid,))
         conn.execute("DELETE FROM posts WHERE id=?", (pid,))
 
 

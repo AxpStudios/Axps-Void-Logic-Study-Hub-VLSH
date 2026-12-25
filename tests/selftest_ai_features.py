@@ -104,7 +104,7 @@ try:
     try:
         db.init(); c = db._connect()
         n = c.execute("select count(*) from sqlite_master where type='table' and name not like 'posts_fts_%'").fetchone()[0]
-        check("fresh DB has 43 tables", n == 43, n)
+        check("fresh DB has 45 tables (excluding FTS shadow tables)", n == 45, n)
         check("fresh DB has posts_fts", bool(c.execute("select 1 from sqlite_master where name='posts_fts'").fetchone()))
     finally:
         db._initialized = False; db.DB_FILE = oldf

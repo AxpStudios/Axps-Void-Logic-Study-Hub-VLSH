@@ -335,6 +335,7 @@
       <button class="btn btn-sm btn-ghost" id="mmdBtn" title="把这篇帖子的结构画成脑图">知识脑图</button>
     </div>
     <div class="post-detail glass" id="postDetail"></div>
+    <div class="glass panel" id="postHistory" hidden style="margin-top:12px;padding:16px"></div>
 
     <!-- AI 摘要 -->
     <div class="glass ai-card" id="aiCard">
@@ -1384,6 +1385,56 @@ vague | adj. 模糊的"></textarea>
       <div id="bmPager" style="display:flex;gap:8px;justify-content:center;margin-top:14px"></div>
     </div>
 
+    <!-- 个人数据 / 专栏 / 关注 -->
+    <div class="glass panel" id="personalTools" style="margin-top:16px;padding:16px">
+      <h4 style="margin:0 0 10px">个人数据与工具</h4>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="btnExportZip">导出我的数据</button>
+        <select id="cardExportFormat" class="btn btn-sm" aria-label="卡片导出格式">
+          <option value="csv">CSV (Excel)</option><option value="anki">Anki 导入 CSV</option><option value="markdown">Markdown</option>
+        </select>
+        <button class="btn btn-sm" id="btnExportCards">导出复习卡片</button>
+      </div>
+      <div id="personalMsg" class="hint" style="margin-top:8px"></div>
+    </div>
+
+    <!-- 我的学习专栏 -->
+    <div class="glass panel" id="collectionsPanel" style="margin-top:16px;padding:16px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <b style="font-size:15px">学习专栏</b>
+        <span class="hintline" style="font-size:12px">整理帖子为合集，可排序、公开或导出 Markdown</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm btn-primary" id="btnCollectionNew">新建专栏</button>
+      </div>
+      <div id="collectionList" class="hint">加载中…</div>
+      <div id="collectionDetail" style="margin-top:10px"></div>
+    </div>
+
+    <!-- 关注动态 -->
+    <div class="glass panel" id="followingPanel" style="margin-top:16px;padding:16px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <b style="font-size:15px">关注动态</b>
+        <span style="flex:1"></span>
+        <button class="btn btn-sm" id="btnFeedFollowing">只看关注</button>
+        <button class="btn btn-sm" id="btnFeedAll">全部动态</button>
+      </div>
+      <div id="feedList" class="hint">加载中…</div>
+    </div>
+
+    <!-- 开发者工具 / Token / Webhook -->
+    <div class="glass panel" id="devTools" style="margin-top:16px;padding:16px">
+      <h4 style="margin:0 0 10px">API Token 与 Webhook</h4>
+      <div class="hint" style="margin-bottom:8px">个人 API Token 只显示一次，支持只读或发帖脚本；Webhook 需要公网地址，不访问本机/私网。</div>
+      <div id="tokenList" class="hint"></div>
+      <div class="row2" style="margin-top:8px"><input id="tokenName" type="text" maxlength="40" placeholder="Token 名称"><select id="tokenScope" class="btn btn-sm"><option value="read">只读</option><option value="write">可写（可发帖）</option></select></div>
+      <div class="row2" style="margin-top:8px"><input id="tokenPassword" type="password" autocomplete="current-password" placeholder="当前密码，确认生成"><button class="btn btn-sm btn-ai365" id="btnTokenCreate">生成 Token</button></div>
+      <div id="tokenNew" class="hint" style="word-break:break-all;margin-top:6px"></div>
+      <div style="margin-top:12px"><input id="webhookUrl" type="url" maxlength="2000" placeholder="https://example.com/webhook"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-sm" id="btnWebhookAdd">添加 Webhook</button><span id="webhookMsg" class="hint"></span></div>
+      <div id="webhookList" class="hint" style="margin-top:8px"></div>
+      <div class="hint" style="margin-top:8px">RSS / Atom：<a href="/rss.xml" target="_blank">/rss.xml</a> · <a href="/atom.xml" target="_blank">/atom.xml</a></div>
+    </div>
+
     <!-- AI 学习画像 -->
     <div class="glass panel" style="margin-top:16px;padding:16px" id="aiProfileCard">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
@@ -1628,6 +1679,7 @@ vague | adj. 模糊的"></textarea>
       <button data-tab="members" id="tabMembers">会员</button>
       <button data-tab="security" id="tabSecurity">安全设置</button>
       <button data-tab="logs" id="tabLogs">运行日志</button>
+      <button data-tab="backup" id="tabBackup">数据备份</button>
     </div>
 
     <!-- 赞助：手动记账 -->
@@ -1869,6 +1921,18 @@ vague | adj. 模糊的"></textarea>
       </div>
     </div>
 
+    <div class="admin-panel" id="panel-backup">
+      <div class="glass" style="padding:16px">
+        <h4 style="margin:0 0 8px">服务器备份</h4>
+        <div class="hint" style="margin-bottom:12px">使用 SQLite 在线快照，连同用户与后台配置打包为 ZIP；建议定期下载并离线保存。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-sm btn-primary" id="btnBackupNow">立即备份</button>
+          <span id="backupMsg" class="hint"></span>
+        </div>
+        <div id="backupList" class="hint" style="margin-top:12px">正在读取…</div>
+      </div>
+    </div>
+
     <div class="admin-panel" id="panel-moderation">
       <div class="admin-row glass">
         <div>
@@ -1956,6 +2020,9 @@ vague | adj. 模糊的"></textarea>
     needVerify: false,           // 服务端是否要求注册验证码
     codeTimer: null              // 发码后的倒计时句柄
   };
+
+  // 本地优先的个人工具箱状态（只保存在当前浏览器，不会混入他人账号）
+  const myTools = { collectionId: '', collection: null, feedMode: 'all', draftKey: '' };
 
   function toast(text, isErr) {
     const t = $('toast');
@@ -6381,6 +6448,7 @@ vague | adj. 模糊的"></textarea>
     if (!state.me) { toast('请先登录', true); show('auth'); return; }
     fillProfile();
     show('profile');
+    loadCollections(); loadTokens(); loadWebhooks(); loadFeed(myTools.feedMode);
     // 补一次统计
     try {
       const r = await api('/api/me/stats');
@@ -6561,6 +6629,259 @@ vague | adj. 模糊的"></textarea>
     msg.classList.add('ok');
     msg.textContent = '密码已修改';
   }
+
+  // ---------------------------------------------------------------- 个人工具箱：版本、专栏、关注、导出与开发接口
+  function toolText(el, msg, bad) {
+    if (!el) return;
+    el.textContent = msg || '';
+    if (bad !== undefined) el.classList.toggle('err', !!bad);
+  }
+  async function downloadViaApi(path, filename, opts) {
+    const headers = {};
+    if (state.token) headers.Authorization = 'Bearer ' + state.token;
+    if (state.adminToken && opts && opts.admin) headers['X-Admin-Token'] = state.adminToken;
+    const res = await fetch(path, { method: opts && opts.method || 'GET', headers, cache: 'no-store' });
+    if (!res.ok) {
+      let msg = '下载失败 (' + res.status + ')';
+      try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) {}
+      toast(msg, true); return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('下载已开始');
+  }
+
+  function localDraftKey() { return 'vls:compose-draft:' + ((state.me && state.me.id) || 'guest'); }
+  function saveLocalDraft() {
+    if (!state.view || state.view !== 'compose') return;
+    try {
+      localStorage.setItem(localDraftKey(), JSON.stringify({
+        title: $('cmpTitle').value || '', body: $('cmpBody').value || '',
+        category: $('cmpCategory').value || '', tags: $('cmpTags').value || '',
+        time: Date.now(), editing: state.editing ? state.editing.id : ''
+      }));
+    } catch (e) {}
+  }
+  function restoreLocalDraft() {
+    if ($('cmpTitle').value.trim() || $('cmpBody').value.trim()) return;
+    try {
+      const d = JSON.parse(localStorage.getItem(localDraftKey()) || 'null');
+      if (!d || !d.body) return;
+      $('cmpTitle').value = d.title || '';
+      $('cmpBody').value = d.body || '';
+      if (d.category) $('cmpCategory').value = d.category;
+      $('cmpTags').value = d.tags || '';
+      $('cmpMsg').textContent = '已恢复本地离线草稿';
+    } catch (e) {}
+  }
+  function clearLocalDraft() { try { localStorage.removeItem(localDraftKey()); } catch (e) {} }
+
+  async function togglePostHistory(pid) {
+    const box = $('postHistory');
+    if (!box) return;
+    if (!box.hidden && box.dataset.pid === pid) { box.hidden = true; return; }
+    box.hidden = false; box.dataset.pid = pid;
+    await loadPostHistory(pid);
+  }
+  async function loadPostHistory(pid) {
+    const box = $('postHistory');
+    if (!box) return;
+    if (!state.post || state.post.id !== pid) return;
+    box.hidden = true;
+    if (!$('btnPostHistory')) return;
+    const r = await api('/api/post/diff?id=' + encodeURIComponent(pid));
+    if (!r.ok) return;
+    const rs = r.revisions || [];
+    box.hidden = false;
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><b>历史版本（' + rs.length + '）</b><button class="btn btn-sm btn-ghost" id="btnHistoryClose">关闭</button></div>' +
+      rs.filter(x => x.version > 1).map(x => '<details style="margin:6px 0"><summary>v' + x.version + ' · ' + new Date(x.createdAt).toLocaleString() + ' · ' + esc(x.title || '') + '</summary><pre class="diff-box">' + esc((r.diff || []).join('\n')) + '</pre><button class="btn btn-sm btn-ghost" data-restore-version="' + x.version + '">恢复到此版本</button></details>').join('') +
+      (rs.length < 2 ? '<div class="hint">当前没有旧版本；编辑后会显示逐行差异。</div>' : '');
+    if ($('btnHistoryClose')) $('btnHistoryClose').onclick = () => { box.hidden = true; };
+    box.querySelectorAll('[data-restore-version]').forEach(b => {
+      b.onclick = async () => {
+        if (!confirm('恢复为旧版本？当前内容也会保留为新版本。')) return;
+        const r2 = await api('/api/post/revisions/restore', { method: 'POST', body: { id: pid, version: Number(b.dataset.restoreVersion) } });
+        if (!r2.ok) return toast(r2.error || '恢复失败', true);
+        state.post = Object.assign({}, state.post, r2.post);
+        toast('已恢复到 v' + b.dataset.restoreVersion); openPost(pid);
+      };
+    });
+  }
+
+  async function loadCollections() {
+    const box = $('collectionList');
+    if (!box) return;
+    try {
+      const r = await api('/api/collections');
+      const list = r.collections || [];
+      box.innerHTML = list.length ? list.map(c => '<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><button class="btn btn-sm" data-collection="' + esc(c.id) + '">' + esc(c.title) + '</button><span class="hint">' + (c.itemCount || 0) + ' 篇 · ' + (c.isPublic ? '公开' : '私有') + '</span></div>').join('') : '<div class="hint">还没有专栏，可以新建一个。</div>';
+      box.querySelectorAll('[data-collection]').forEach(b => b.onclick = () => openCollection(b.dataset.collection));
+    } catch (e) { box.textContent = '加载失败'; }
+  }
+  async function openCollection(cid) {
+    const r = await api('/api/collection?id=' + encodeURIComponent(cid));
+    const box = $('collectionDetail');
+    if (!r.ok || !box) return;
+    const c = r.collection; myTools.collectionId = cid; myTools.collection = c;
+    const own = state.me && state.me.id === c.uid;
+    box.innerHTML = '<b>' + esc(c.title) + '</b> <span class="hint">' + esc(c.description || '') + '</span>' +
+      (c.items || []).map(p => '<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><a data-collection-post="' + esc(p.id) + '" href="#p=' + esc(p.id) + '">' + esc(p.title) + '</a>' + (own ? '<button class="btn btn-sm btn-ghost" data-remove-item="' + esc(p.id) + '">移除</button>' : '') + '</div>').join('') +
+      (own ? '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-sm btn-ghost" data-collection-action="public">' + (c.isPublic ? '设为私有' : '设为公开') + '</button><button class="btn btn-sm" data-collection-action="export">导出 Markdown</button><button class="btn btn-sm btn-danger" data-collection-action="delete">删除专栏</button></div>' : '') +
+      (own ? '<div class="hint" style="margin-top:6px">排序：每篇右侧填权重，数字大的靠前；输入后保存。</div>' + (c.items || []).map(p => '<div style="display:flex;gap:8px;margin:5px 0"><span style="flex:1">' + esc(p.title) + '</span><input type="number" style="width:80px" data-sort-post="' + esc(p.id) + '" value="' + Number(p.sortOrder || 0) + '"></div>').join('') + '<button class="btn btn-sm" data-collection-action="save-sort">保存排序</button>' : '');
+    box.querySelectorAll('[data-collection-post]').forEach(a => a.onclick = e => { e.preventDefault(); openPost(a.dataset.collectionPost); });
+    box.querySelectorAll('[data-remove-item]').forEach(b => b.onclick = async () => {
+      const items = (c.items || []).filter(p => p.id !== b.dataset.removeItem).map((p, i) => ({ postId: p.id, sortOrder: p.sortOrder || 0 }));
+      const rr = await api('/api/collections/items', { method: 'POST', body: { id: cid, items } });
+      if (rr.ok) { openCollection(cid); loadCollections(); }
+    });
+    box.querySelectorAll('[data-collection-action]').forEach(b => b.onclick = async () => {
+      const a = b.dataset.collectionAction;
+      if (a === 'save-sort') {
+        const r2 = await api('/api/collections/items', { method: 'POST', body: { id: cid, items: c.items.map(p => ({ postId: p.id, sortOrder: Number(box.querySelector('[data-sort-post="' + p.id + '"]').value || 0) })) } });
+        if (r2.ok) { toast('排序已保存'); openCollection(cid); }
+        return;
+      }
+      if (a === 'export') return downloadViaApi('/api/collections/export?id=' + encodeURIComponent(cid), 'collection-' + cid + '.md');
+      if (a === 'public') { const r2 = await api('/api/collections/update', { method: 'POST', body: { id: cid, isPublic: !c.isPublic } }); if (r2.ok) { openCollection(cid); loadCollections(); } return; }
+      if (a === 'delete' && confirm('删除专栏？帖子不会被删除。')) {
+        const r2 = await api('/api/collections/delete', { method: 'POST', body: { id: cid } });
+        if (r2.ok) { $('collectionDetail').innerHTML = ''; loadCollections(); }
+      }
+    });
+  }
+  async function createCollection() {
+    const title = prompt('专栏名称（最多 80 字）');
+    if (title === null || !title.trim()) return;
+    const desc = prompt('简介（可选）') || '';
+    const r = await api('/api/collections', { method: 'POST', body: { title, description: desc, isPublic: true } });
+    if (!r.ok) return toast(r.error || '新建失败', true);
+    myTools.collectionId = r.collection.id; loadCollections(); openCollection(r.collection.id); toast('专栏已创建');
+  }
+  async function addPostToCollection(pid) {
+    if (!requiresAuth()) return;
+    const r = await api('/api/collections');
+    const list = r.collections || [];
+    const target = prompt('输入要加入的专栏名称或编号（留空新建）：' + '\n' + list.map((c, i) => (i + 1) + '. ' + c.title).join('\n'));
+    if (target === null) return;
+    let cid = myTools.collectionId;
+    const found = list.find((c, i) => c.title === target.trim() || String(i + 1) === target.trim());
+    if (found) cid = found.id;
+    else if (target.trim()) {
+      const cr = await api('/api/collections', { method: 'POST', body: { title: target.trim(), description: '', isPublic: true } });
+      if (!cr.ok) return toast(cr.error || '创建失败', true);
+      cid = cr.collection.id;
+    }
+    if (!cid) return toast('请先新建专栏', true);
+    const got = await api('/api/collection?id=' + encodeURIComponent(cid));
+    const old = got.collection ? got.collection.items || [] : [];
+    const items = old.map(p => ({ postId: p.id, sortOrder: p.sortOrder || 0 })).filter(p => p.postId !== pid);
+    items.unshift({ postId: pid, sortOrder: items.length + 10 });
+    const rr = await api('/api/collections/items', { method: 'POST', body: { id: cid, items } });
+    toast(rr.ok ? '已加入专栏' : (rr.error || '加入失败'), !rr.ok);
+  }
+
+  async function toggleFollowAuthor(uid) {
+    if (!requiresAuth()) return;
+    if (!uid || uid === state.me.id) return toast('不能关注自己');
+    const p = await api('/api/user/public?uid=' + encodeURIComponent(uid));
+    if (!p.ok) return toast(p.error || '用户不存在', true);
+    const r = await api('/api/follow', { method: 'POST', body: { uid, on: !p.user.following } });
+    if (!r.ok) return toast(r.error || '操作失败', true);
+    toast(r.following ? '已关注作者' : '已取消关注');
+  }
+  async function loadFeed(mode) {
+    const box = $('feedList'); if (!box) return;
+    try {
+      const r = await api('/api/feed?size=20&scope=' + encodeURIComponent(mode || myTools.feedMode));
+      const ps = r.posts || [];
+      box.innerHTML = ps.length ? ps.map(p => '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><a href="#p=' + esc(p.id) + '" data-feed-post="' + esc(p.id) + '">' + esc(p.title) + '</a> <span class="hint">' + esc(p.name || '') + ' · ' + timeAgo(p.createdAt) + '</span></div>').join('') : '<div class="hint">没有动态。关注作者后会显示在这里。</div>';
+      box.querySelectorAll('[data-feed-post]').forEach(a => a.onclick = e => { e.preventDefault(); openPost(a.dataset.feedPost); });
+    } catch (e) { box.textContent = '加载失败'; }
+  }
+
+  async function loadTokens() {
+    const box = $('tokenList'); if (!box) return;
+    try {
+      const r = await api('/api/tokens');
+      box.innerHTML = (r.tokens || []).map(t => '<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><span style="flex:1">' + esc(t.name) + ' · ' + (t.scope === 'write' ? '可写' : '只读') + (t.revokedAt ? ' · 已撤销' : '') + '</span>' + (!t.revokedAt ? '<button class="btn btn-sm btn-ghost" data-token-revoke="' + esc(t.id) + '">撤销</button>' : '') + '</div>').join('') || '<div class="hint">还没有 Personal Access Token。</div>';
+      box.querySelectorAll('[data-token-revoke]').forEach(b => b.onclick = async () => {
+        const rr = await api('/api/tokens/revoke', { method: 'POST', body: { id: b.dataset.tokenRevoke } });
+        if (rr.ok) { toast('Token 已撤销'); loadTokens(); }
+      });
+    } catch (e) { box.textContent = '加载失败'; }
+  }
+  async function loadWebhooks() {
+    const box = $('webhookList'); if (!box) return;
+    try {
+      const r = await api('/api/webhooks');
+      box.innerHTML = (r.endpoints || []).map(ep => '<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="flex:1;word-break:break-all">' + esc(ep.url) + ' <small>' + esc((ep.events || []).join(', ')) + '</small></span><button class="btn btn-sm btn-ghost" data-webhook-del="' + esc(ep.id) + '">删除</button></div>').join('') || '<div class="hint">还没有 Webhook 目的地。</div>';
+      box.querySelectorAll('[data-webhook-del]').forEach(b => b.onclick = async () => {
+        const rr = await api('/api/webhooks/delete', { method: 'POST', body: { id: b.dataset.webhookDel } });
+        if (rr.ok) { toast('已删除'); loadWebhooks(); }
+      });
+    } catch (e) { box.textContent = '加载失败'; }
+  }
+  async function createToken() {
+    const password = $('tokenPassword').value;
+    if (!password) return toast('请输入当前密码确认', true);
+    const r = await api('/api/tokens', { method: 'POST', body: { name: $('tokenName').value.trim(), scope: $('tokenScope').value, password } });
+    if (!r.ok) return toast(r.error || '生成失败', true);
+    $('tokenNew').textContent = '仅显示一次，请立即保存：' + r.token.token;
+    $('tokenPassword').value = ''; loadTokens();
+  }
+  async function addWebhook() {
+    const url = $('webhookUrl').value.trim();
+    if (!url) return toast('请填写 Webhook 地址', true);
+    const r = await api('/api/webhooks', { method: 'POST', body: { url } });
+    if (!r.ok) return toast(r.error || '添加失败', true);
+    $('webhookUrl').value = ''; toast('Webhook 已添加'); loadWebhooks();
+  }
+  async function loadBackupList() {
+    const box = $('backupList'); if (!box) return;
+    box.textContent = '读取中…';
+    const r = await adminApi('/api/backup/list');
+    if (!r.ok) { box.textContent = r.error || '读取失败'; return; }
+    box.innerHTML = (r.backups || []).length ? r.backups.map(b => '<div>' + esc(b.name) + ' · ' + Math.round((b.size || 0) / 1024) + ' KB</div>').join('') : '<div>还没有服务器备份。</div>';
+  }
+  async function runBackupNow() {
+    const btn = $('btnBackupNow'); if (btn) btn.disabled = true;
+    try {
+      const r = await adminApi('/api/backup/now', { method: 'POST', body: {} });
+      if (!r.ok) { $('backupMsg').textContent = r.error || '备份失败'; return; }
+      $('backupMsg').textContent = '已备份：' + r.name;
+      loadBackupList();
+    } finally { if (btn) btn.disabled = false; }
+  }
+
+  // 给个人页挂上导出、专栏、关注与开发者工具（只执行一次，不绑定全局）
+  function wireExtrasUI() {
+    const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    on('btnExportZip', () => downloadViaApi('/api/export/me', 'vls-export-' + new Date().toISOString().slice(0, 10) + '.zip'));
+    on('btnExportCards', () => {
+      const fmt = $('cardExportFormat').value;
+      const ext = fmt === 'csv' ? 'csv' : fmt === 'anki' ? 'csv' : 'md';
+      downloadViaApi('/api/export/cards?kind=all&format=' + fmt, 'vls-cards.' + ext);
+    });
+    on('btnCollectionNew', createCollection);
+    on('btnFeedFollowing', () => { myTools.feedMode = 'following'; loadFeed('following'); });
+    on('btnFeedAll', () => { myTools.feedMode = 'all'; loadFeed('all'); });
+    on('btnTokenCreate', createToken);
+    on('btnWebhookAdd', addWebhook);
+    on('btnBackupNow', runBackupNow);
+    try {
+      $('cmpBody').addEventListener('input', saveLocalDraft);
+      $('cmpTitle').addEventListener('input', saveLocalDraft);
+      $('cmpTags').addEventListener('input', saveLocalDraft);
+    } catch (e) {}
+    if (navigator.serviceWorker) {
+      window.addEventListener('online', () => { if (state.view === 'compose') toast('已恢复联网，草稿已保存在本机'); });
+    }
+  }
+  wireExtrasUI();
 
   // ---------------------------------------------------------------- 设置
   function paintSettings() {
@@ -7135,6 +7456,7 @@ vague | adj. 模糊的"></textarea>
     resetAiTools();      // 换帖子了，上次的工具结果作废
     $('aiToolsModel').textContent = '';
     loadReplies();
+    loadPostHistory(id);
   }
 
   function renderPost() {
@@ -7172,6 +7494,9 @@ vague | adj. 模糊的"></textarea>
       '<button class="btn btn-sm btn-ghost" id="btnCopyLink">复制链接</button>' +
       (p.canEdit ? '<button class="btn btn-sm" id="btnEditPost">编辑</button>' : '') +
       (p.canEdit ? '<button class="btn btn-sm btn-danger" id="btnDeletePost">删除</button>' : '') +
+      (p.canEdit ? '<button class="btn btn-sm btn-ghost" id="btnPostHistory">历史版本</button>' : '') +
+      '<button class="btn btn-sm btn-ghost" id="btnAddToCollection">加入专栏</button>' +
+      '<button class="btn btn-sm btn-ghost" id="btnFollowPostAuthor">关注作者</button>' +
       (p.admin ? '<button class="btn btn-sm" id="btnPin">' + (p.pinned ? '取消置顶' : '置顶') + '</button>' : '') +
       (p.admin ? '<button class="btn btn-sm" id="btnLock">' + (p.locked ? '解锁' : '锁定') + '</button>' : '') +
       '</div>';
@@ -7221,7 +7546,10 @@ vague | adj. 模糊的"></textarea>
         if (!d.ok) { toast(d.error || '删除失败', true); return; }
         toast('已删除'); loadStats(); loadList(); show('list');
       };
+      $('btnPostHistory').onclick = () => togglePostHistory(p.id);
     }
+    $('btnAddToCollection').onclick = () => addPostToCollection(p.id);
+    $('btnFollowPostAuthor').onclick = () => toggleFollowAuthor(p.uid);
     if (p.admin) {
       $('btnPin').onclick = () => toggleFlag('pinned', !p.pinned);
       $('btnLock').onclick = () => toggleFlag('locked', !p.locked);
@@ -7445,6 +7773,7 @@ vague | adj. 模糊的"></textarea>
     }
     $('cmpMsg').textContent = '';
     show('compose');
+    restoreLocalDraft();
   }
 
   async function submitComposer() {
@@ -7482,6 +7811,7 @@ vague | adj. 模糊的"></textarea>
     if (!r.ok) { msg.textContent = r.error || '发布失败'; return; }
     toast(state.editing ? '已保存' : '发布成功');
     const pid = r.post.id;
+    clearLocalDraft();
     state.editing = null;
     loadStats(); loadList();
     openPost(pid);
@@ -7606,7 +7936,7 @@ vague | adj. 模糊的"></textarea>
     $('adminTabs').querySelectorAll('button').forEach(b =>
       b.classList.toggle('on', b.dataset.tab === tab));
     ['overview', 'posts', 'replies', 'users', 'moderation', 'ai', 'members',
-     'security', 'logs']
+     'security', 'logs', 'backup']
       .forEach(k => $('panel-' + k).classList.toggle('on', k === tab));
     if (tab === 'overview') adminOverview();
     if (tab === 'posts') adminPosts();
@@ -7615,6 +7945,7 @@ vague | adj. 模糊的"></textarea>
     if (tab === 'ai') adminAi();
     if (tab === 'members') adminMembers();
     if (tab === 'security') adminSecurity();
+    if (tab === 'backup') loadBackupList();
     if (tab === 'logs') {
       adminLogs(true);
       const auto = $('lgAuto');
