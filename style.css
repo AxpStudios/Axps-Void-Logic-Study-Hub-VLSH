@@ -4763,6 +4763,8 @@
   .settings-card { padding: 22px; max-width: 760px; }
   .settings-card h4 { font-size: 13px; font-weight: 800; color: var(--ink-faint);
     text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
+  #subCard .set-row > div { flex: 1 1 auto; min-width: 0; }
+  #btnSubPay { flex: 0 0 auto; white-space: nowrap; }
   .set-row {
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
     padding: 14px 0; border-bottom: 1px solid var(--line);

@@ -166,7 +166,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 版本历史与 Diff | 发帖/编辑追加 `post_revisions`，详情页逐行 unified diff，可恢复旧版本且保留当前快照 |
 | 学习专栏 | 创建公开或私有合集、帖子排序、整本 Markdown 导出；私密合集仅作者可见 |
 | 个人主页、关注与动态 | 公开时间线、代表作、徽章和公开专栏；`follows` 关注作者并在个人中心查看关注动态 |
-| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v22`，联网后可恢复提交；不上传未提交草稿 |
+| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v23`，联网后可恢复提交；不上传未提交草稿 |
 | Personal API Token | `/api/tokens` 只显示一次 `vls_` Token，DB 存 SHA-256 摘要；`read` 只能 GET，`write` 可发帖，支持撤销及最后使用时间 |
 | Python 静态判题 | `/api/code/ast-check` 仅 AST 检查，不执行用户代码；拒绝导入、危险调用/属性，现有 HTML/JS 沙盒保持原样 |
 | 在线自动备份与恢复 | 后台「数据备份」支持立即备份、下载、按天定时（默认每天 03:00，可改时间、启用/关闭、保留份数），并可在确认后从 ZIP 恢复；恢复前自动生成当前安全快照。`backup.py` 用 SQLite `backup()` 保证 WAL 一致性快照，一同打包 `forum.db`、`users.json`、`admins.json`、`oauth.json` 到 `../backup/VLSH-日期.zip`，默认滚动保留 14 份 |
