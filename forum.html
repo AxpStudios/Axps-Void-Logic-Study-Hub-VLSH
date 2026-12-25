@@ -3339,7 +3339,12 @@ vague | adj. 模糊的"></textarea>
   //
   // 四个后端：GLM（免费）、DeepSeek（任意赞助）、Claude / GPT（累计超过 ¥50）。
   // 用户的选择存在自己账号里，不影响别人；没赞助时后端会自动退回 GLM。
-  const AI_ICON = { glm: '☁️', deepseek: '🚀', claude: '✦', gpt: '⚡' };
+  const AI_ICON = {
+    glm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 18H18a4 4 0 0 0 .7-7.94A6 6 0 0 0 7.1 8.32 5 5 0 0 0 6.5 18Z"/></svg>',
+    deepseek: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13c2.5-7 10-8 15-3M20 11c-2.5 7-10 8-15 3"/><path d="m17 4 2 4-4 1M7 20l-2-4 4-1"/></svg>',
+    claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6L12 3Z"/></svg>',
+    gpt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7.8 4.5v9L12 21l-7.8-4.5v-9L12 3ZM4.2 7.5 12 12l7.8-4.5M12 12v9"/></svg>'
+  };
   const AI_PROVIDER_NAMES = { glm: 'GLM 云端', deepseek: 'DeepSeek', claude: 'Claude', gpt: 'GPT',
     'kimi-k3': 'Kimi K3', 'kimi-k2.5': 'Kimi K2.5', 'glm-5.3': 'GLM-5.3',
     'glm-4.7-flash': 'GLM-4.7 Flash', 'qwen3.8-max': 'Qwen3.8 Max',
@@ -3388,8 +3393,8 @@ vague | adj. 模糊的"></textarea>
           '" data-why="' + esc(p.reasonText || '') + '">' +
           '<div class="ai-opt-dot"></div>' +
           '<div class="ai-opt-main">' +
-            '<div class="ai-opt-name">' + (AI_ICON[p.id] || '') + ' ' +
-              esc(p.name) + tags + '</div>' +
+            '<div class="ai-opt-name">' + (AI_ICON[p.id] ? '<span class="ai-opt-icon">' + AI_ICON[p.id] + '</span>' : '') +
+              '<span>' + esc(p.name) + '</span>' + tags + '</div>' +
             '<div class="ai-opt-desc">' + esc(p.desc) +
               (modelTxt ? ' · ' + esc(modelTxt) : '') + '</div>' +
           '</div>' +
