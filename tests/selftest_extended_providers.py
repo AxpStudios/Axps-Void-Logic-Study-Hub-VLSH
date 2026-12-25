@@ -87,7 +87,7 @@ try:
         try:
             ai.save_config({'api_key':'dummy-zhipu-format','ai_api_key':'dummy-relay-key','ds_api_key':'dummy-ds','claude_model':'claude-opus-5-5','gpt_model':'gpt-6-astra','enabled':True,'default_provider':'glm'})
             base_cfg = ai.load_config()
-            check('四个供应商可选', [x['id'] for x in ai.list_providers()] == ['glm','deepseek','claude','gpt'])
+            check('真实可选四档，其他七项显示待开通', [(x['id'],x['available']) for x in ai.list_providers() if x['available']] == [('glm',True),('deepseek',True),('claude',True),('gpt',True)] and len(ai.list_providers())==11)
             check('密钥保存不回传', 'ai_api_key' not in json.dumps(ai.list_providers()))
             for pid, model in [('claude','claude-opus-5-5'),('gpt','gpt-6-astra')]:
                 cfg=dict(base_cfg)

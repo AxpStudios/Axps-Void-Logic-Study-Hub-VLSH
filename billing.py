@@ -35,7 +35,9 @@ DAILY_SEARCH_LIMIT = 10
 
 # Claude / GPT 累计金额须严格大于 50；沿用相同日 token 与对话轮数上限。
 PREMIUM_MIN_SPONSOR = 50.0
-PREMIUM_PROVIDERS = ("claude", "gpt")
+# 待 8341 开通的名单仅用于显示状态及额度规则；切换/配置入口必须校验已配置的模型。
+PREMIUM_PROVIDERS = ("claude", "gpt", "kimi-k3", "kimi-k2.5", "glm-5.3",
+                     "glm-4.7-flash", "qwen3.8-max", "minimax-m3", "doubao-seed-2.1-pro")
 PROVIDER_CAPS = {pid: {"id": pid, "daily_chat": DAILY_CHAT_LIMIT,
                        "daily_tokens": DAILY_TOKEN_LIMIT} for pid in PREMIUM_PROVIDERS}
 

@@ -75,10 +75,11 @@ copy ai_config.example.json ..\ai_config.json
 | 字段 | 含义 |
 |------|------|
 | `enabled` | 所有 AI 功能的总开关 |
-| `default_provider` | `glm`（免费）或 `deepseek`（需赞助）；Claude/GPT 在用户 AI 引擎设置内选择 |
+| `default_provider` | `glm`（免费）或 `deepseek`（需赞助）；赞助超过 ¥50 的可用高级引擎在用户 AI 引擎设置内选择 |
 | `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`，原生支持图片输入） |
-| `ai_api_key` / `ai_timeout` | Claude / GPT 共用的 Token8341 渠道 Key（后台「AI 设置」保存，只回显脱敏形态） |
+| `ai_api_key` / `ai_timeout` | 高级赞助模型共用的 Token8341 渠道 Key（后台「AI 设置」保存，只回显脱敏形态） |
+| 额外高级赞助模型（待 8341 Key 开通） | `kimi-k3`、`kimi-k2.5`、`glm-5.3`、`glm-4.7-flash`、`qwen3.8-max`、`minimax-m3`、`doubao-seed-2.1-pro`。当前渠道对它们返回 `model_not_found`，页面仅展示为「待供应商开通」，不可选择或调用；现有可用模型为 Claude / GPT。 |
 | `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | 固定模型 `claude-opus-5-5`、`gpt-6-astra` 与接口 `https://www.token8341.com/v1/chat/completions`；若使用新引擎请同时配置《智谱 GLM》用于失败回退 |
 | `vision_provider` / `glm_vision_model` | 图片视觉路由：`deepseek`（默认，DeepSeek 原生视觉）或 `glm`（配 `glm_vision_model`，如 `glm-4.6v-flash`） |
 | `max_chars` | 喂给 AI 的帖子正文上限 |

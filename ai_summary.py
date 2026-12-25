@@ -55,6 +55,9 @@ DEFAULT_CONFIG = {
     # GLM 侧的视觉模型（用户明确选择 GLM 视觉时可配置，如 glm-4.6v-flash）；空 = 不启用视觉
     "glm_vision_model": "",
 
+    # 额外请求的 Premium 模型：上游 /v1/models 尚未返回/实测 model_not_found，暂显示「供应商未开通」。
+    "extra_premium_enabled": False,
+
     "max_chars": 6000,          # 送给模型的正文上限，超长截断
 }
 
@@ -67,6 +70,10 @@ _rate = {}          # uid -> [timestamp, ...]
 
 
 
+# 已向 8341 申请但当前 Key 的 /v1/models 未返回、请求也返回 model_not_found 的模型。
+# 保留为明确禁用的显式候选项，不能把它们误标「可用」或伪装为其他模型。
+RELAY_PENDING_MODELS = ("kimi-k3", "kimi-k2.5", "glm-5.3", "glm-4.7-flash",
+                         "qwen3.8-max", "minimax-m3", "doubao-seed-2.1-pro")
 RELAY_ALLOWED_MODELS = ("claude-opus-5-5", "gpt-6-astra", "gpt-5.5",
                         "claude-opus-5-5-cc", "gpt-oss-120b")
 # 旧默认在本次 Key 的渠道中返回 model_not_found，迁移到已实际验证的别名。
@@ -105,7 +112,7 @@ def save_config(cfg):
             "timeout", "ds_base_url", "ds_model", "ds_api_key", "ds_timeout",
             "max_chars", "vision_provider", "glm_vision_model",
             "ai_api_key", "ai_timeout", "claude_base_url", "claude_model",
-            "gpt_base_url", "gpt_model")
+            "gpt_base_url", "gpt_model", "extra_premium_enabled")
     out = {k: cfg[k] for k in keys if k in cfg}
     parent = os.path.dirname(AI_CONFIG_FILE)
     if parent:
@@ -126,6 +133,8 @@ def is_configured(provider=None):
     if not cfg.get("enabled"):
         return False
     provider = provider or cfg.get("default_provider") or "glm"
+    if provider in RELAY_PENDING_MODELS:
+        return False
     if provider == "deepseek":
         return bool((cfg.get("ds_api_key") or "").strip())
     if provider in ("claude", "gpt", "glm_vision"):
@@ -190,16 +199,27 @@ def list_providers():
                 "model": cfg.get(pid + "_model") or pid, "paid": True,
                 "min_sponsor": 50, "strict_min": True,
             })
+        for mid in RELAY_PENDING_MODELS:
+            out.append({
+                "id": mid, "name": mid + "（待 8341 开通）",
+                "desc": "高级赞助档；当前 8341 返回 model_not_found，暂不可选",
+                "available": False, "reason": "pending", "model": mid,
+                "paid": True, "min_sponsor": 50, "strict_min": True,
+            })
     return out
 
 
-PAID_PROVIDERS = ("deepseek", "claude", "gpt")
+PAID_PROVIDERS = ("deepseek", "claude", "gpt") + RELAY_PENDING_MODELS
 
 
 def paid_provider_config(cfg, provider):
     pid = (provider or "").strip().lower()
     if pid not in PAID_PROVIDERS:
         return None
+    if pid in RELAY_PENDING_MODELS:
+        return {"url": cfg.get("claude_base_url") or DEFAULT_CONFIG["claude_base_url"],
+                "model": pid, "key": (cfg.get("ai_api_key") or "").strip(),
+                "timeout": int(cfg.get("ai_timeout") or 60), "label": pid}
     return {
         "url": (cfg.get(pid + "_base_url")
                 or DEFAULT_CONFIG[pid + "_base_url"]),
@@ -210,7 +230,7 @@ def paid_provider_config(cfg, provider):
         "timeout": int(cfg.get(pid + "_timeout" if pid == "deepseek"
                                else "ai_timeout") or 60),
         "label": "DeepSeek" if pid == "deepseek"
-                 else ("Claude" if pid == "claude" else "GPT"),
+                 else ("Claude" if pid == "claude" else ("GPT" if pid == "gpt" else pid)),
     }
 
 

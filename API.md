@@ -307,7 +307,7 @@ Authorization: Bearer <token>
 
 ### `GET` / `POST /api/me/ai-provider` — **需登录**
 
-读/写「我用哪个 AI 后端」（`glm`、`deepseek`、`claude`、`gpt`）。选项由服务端校验；Claude/GPT 需累计赞助严格大于 ¥50（站长/管理员例外），未授权选择返回 403。`/api/ai/status` 返回各供应商的 `available`、`reason` 以及模型名，不返回密钥。
+读/写「我用哪个 AI 后端」（`glm`、`deepseek`、`claude`、`gpt`，及标记 `reason=pending` 的七个待开通模型）。只有 `available=true` 的付费引擎可选择；Claude/GPT 需累计赞助严格大于 ¥50（站长/管理员例外），未授权选择返回 403。`/api/ai/status` 返回各供应商的 `available`、`reason` 以及模型名，不返回密钥。待开通模型当前上游返回 `model_not_found`，不能选择或调用。
 
 ### `POST /api/bookmark` — **需登录**
 

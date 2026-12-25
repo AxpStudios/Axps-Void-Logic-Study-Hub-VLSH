@@ -1544,7 +1544,7 @@ vague | adj. 模糊的"></textarea>
         <div>
           <div class="set-t">解锁高级引擎</div>
           <div class="set-d" id="subUnlockDesc">
-            任意赞助解锁 DeepSeek；累计超过 ¥50 解锁 Claude 和 GPT。每天 30 轮对话，总用量不超过 5000 tokens
+            任意赞助解锁 DeepSeek；累计超过 ¥50 解锁 Claude、GPT 等高级引擎。每天 30 轮对话，总用量不超过 5000 tokens
           </div>
         </div>
         <button class="btn btn-sm btn-ai365" id="btnSubPay">赞助</button>
@@ -1614,7 +1614,7 @@ vague | adj. 模糊的"></textarea>
       <div class="set-row" style="align-items:flex-start">
         <div>
           <div class="set-t">用哪个 AI</div>
-          <div class="set-d">免费使用 GLM；赞助解锁 DeepSeek；累计赞助超过 ¥50 解锁 Claude 和 GPT</div>
+          <div class="set-d">免费使用 GLM；赞助解锁 DeepSeek；累计赞助超过 ¥50 解锁 Claude、GPT 等高级引擎</div>
         </div>
       </div>
       <div class="ai-pick" id="aiPick">
@@ -3340,7 +3340,15 @@ vague | adj. 模糊的"></textarea>
   // 四个后端：GLM（免费）、DeepSeek（任意赞助）、Claude / GPT（累计超过 ¥50）。
   // 用户的选择存在自己账号里，不影响别人；没赞助时后端会自动退回 GLM。
   const AI_ICON = { glm: '☁️', deepseek: '🚀', claude: '✦', gpt: '⚡' };
-  const AI_PROVIDER_NAMES = { glm: 'GLM 云端', deepseek: 'DeepSeek', claude: 'Claude', gpt: 'GPT' };
+  const AI_PROVIDER_NAMES = { glm: 'GLM 云端', deepseek: 'DeepSeek', claude: 'Claude', gpt: 'GPT',
+    'kimi-k3': 'Kimi K3', 'kimi-k2.5': 'Kimi K2.5', 'glm-5.3': 'GLM-5.3',
+    'glm-4.7-flash': 'GLM-4.7 Flash', 'qwen3.8-max': 'Qwen3.8 Max',
+    'minimax-m3': 'MiniMax M3', 'doubao-seed-2.1-pro': 'Doubao Seed 2.1 Pro' };
+  function aiProviderName(id) {
+    const list = (state.aiStatus && state.aiStatus.providers) || [];
+    const p = list.find(x => x.id === id);
+    return (p && p.name) || AI_PROVIDER_NAMES[id] || id || 'GLM 云端';
+  }
 
   async function loadAiPicker() {
     const box = $('aiPick');
@@ -3354,6 +3362,7 @@ vague | adj. 模糊的"></textarea>
         box.innerHTML = '<div class="ai-pick-loading">读不到 AI 设置</div>';
         return;
       }
+      state.aiStatus = r;
       const provs = r.providers || [];
       const mine = r.my_provider || r.default_provider || 'glm';
 
@@ -3364,7 +3373,8 @@ vague | adj. 模糊的"></textarea>
         if (p.default) tags += '<span class="ai-opt-tag">默认</span>';
         if (!p.available) {
           // 三种不可用原因要分开说，别都甩一句「未配置」
-          const why = p.reason === 'paid' ? '需赞助'
+          const why = p.reason === 'paid' ? (p.min_sponsor ? '>¥' + p.min_sponsor : '需赞助')
+            : p.reason === 'pending' ? '待供应商开通'
             : p.reason === 'quota' ? '额度用完'
             : p.reason === 'nokey' ? '站长未配置'
             : '不可用';
@@ -3395,6 +3405,8 @@ vague | adj. 模糊的"></textarea>
             const why = el.dataset.reason || '';
             if (why === 'paid') {
               toast(p.min_sponsor ? (p.name + ' 需累计赞助超过 ¥' + p.min_sponsor) : 'DeepSeek 需要赞助，金额随意（见上方「赞助」）', true);
+            } else if (why === 'pending') {
+              toast('该模型暂未在 8341 开通（当前账号没有可用通道）', true);
             } else if (why === 'quota') {
               toast(el.dataset.why || '今日额度已用完，明天自动恢复', true);
             } else if (why === 'nokey') {
@@ -3411,7 +3423,7 @@ vague | adj. 模糊的"></textarea>
             const r2 = await api('/api/me/ai-provider', {
               method: 'POST', body: { provider: pid } });
             if (!r2.ok) { toast(r2.error || '切换失败', true); loadAiPicker(); return; }
-            toast('已切到' + (AI_PROVIDER_NAMES[pid] || 'GLM 云端'));
+            toast('已切到' + aiProviderName(pid));
             if (state.aiStatus) state.aiStatus.my_provider = pid;
             loadAiPicker();
           } catch (e) {
@@ -3425,7 +3437,7 @@ vague | adj. 模糊的"></textarea>
       const cur = provs.find(p => p.id === mine);
       if (cur && cur.id === 'deepseek') {
         note.textContent = 'DeepSeek 赞助后可用，每天 30 轮对话、5000 tokens，用完自动切回免费模型。';
-      } else if (cur && (cur.id === 'claude' || cur.id === 'gpt')) {
+      } else if (cur && cur.paid) {
         note.textContent = cur.name + ' 累计赞助超过 ¥50 解锁，每天 30 轮对话、5000 tokens；文本对话可用，不接收图片。';
       } else {
         note.textContent = 'GLM-4-Flash 免费，所有登录用户都能用，每分钟限 3 次。赞助解锁 DeepSeek，累计超过 ¥50 解锁 Claude 和 GPT。';
@@ -7011,17 +7023,17 @@ vague | adj. 模糊的"></textarea>
 
     if (owner) {
       $('subTitle').textContent = '站长 · 无限制';
-      $('subDesc').textContent = '可使用已配置的 DeepSeek、Claude 和 GPT，不限轮数、不限 token';
+      $('subDesc').textContent = '可使用已配置的 DeepSeek 与超过 ¥50 的高级引擎，不限轮数、不限 token';
       $('btnSubPay').textContent = '查看收款码';
     } else if (premium) {
-      $('subTitle').textContent = '已解锁 DeepSeek / Claude / GPT';
+      $('subTitle').textContent = '已解锁 DeepSeek 和高级引擎';
       $('subDesc').textContent = '累计 ¥' + amount.toFixed(2) +
         '，永久有效。每天 30 轮对话、5000 tokens';
       $('btnSubPay').textContent = '再赞助一点';
     } else if (paid) {
       $('subTitle').textContent = '已赞助 · 可用 DeepSeek';
       $('subDesc').textContent = '累计 ¥' + amount.toFixed(2) +
-        '，永久有效。每天 30 轮对话、5000 tokens；累计超过 ¥50 解锁 Claude 和 GPT';
+        '，永久有效。每天 30 轮对话、5000 tokens；累计超过 ¥50 解锁 Claude、GPT 等高级引擎';
       $('btnSubPay').textContent = '再赞助一点';
     } else {
       $('subTitle').textContent = '免费版';

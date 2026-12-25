@@ -232,6 +232,7 @@ def save_image(raw):
 
 
 PROVIDER_LABELS = {"glm": "GLM", "deepseek": "DeepSeek", "claude": "Claude", "gpt": "GPT"}
+PROVIDER_LABELS.update({m: m for m in ai.RELAY_PENDING_MODELS})
 
 def _apply_provider_entitlements(provs, u):
     """密钥可用性是配置状态，用户能否调用另由服务端判定。"""
@@ -2851,7 +2852,7 @@ def h_POST_api_me_ai_provider(app, ctx):
     if not u:
         return None
     want = (body.get("provider") or "").strip().lower()
-    if want not in ("glm", "deepseek", "claude", "gpt", ""):
+    if want not in ("", "glm") + tuple(ai.PAID_PROVIDERS):
         return app._err("不支持的 AI 后端")
     if want and want != "glm" and not ai.is_configured(want):
         return app._err("该引擎未配置，请联系站长", 503)
@@ -4481,7 +4482,7 @@ def h_POST_api_admin_ai_test(app, ctx):
         return app._err("只有站长可以测试 AI 设置", 403)
     # 允许测试指定的后端；不指定就测所有可用后端
     want = (body.get("provider") or "").strip().lower()
-    if want in ("glm", "deepseek", "claude", "gpt"):
+    if want in ("glm",) + tuple(ai.PAID_PROVIDERS):
         targets = [want]
     elif want:
         return app._err("未知的测试后端")
@@ -4495,9 +4496,15 @@ def h_POST_api_admin_ai_test(app, ctx):
     results = []
     cfg = ai.load_config()
     for prov in targets:
-        if prov in ("claude", "gpt"):
+        if prov in ("claude", "gpt") or prov in ai.RELAY_PENDING_MODELS:
             pc = ai.paid_provider_config(cfg, prov)
             ok = bool(cfg.get("enabled") and pc["key"] and (cfg.get("api_key") or "").strip())
+            if prov in ai.RELAY_PENDING_MODELS and not ok:
+                r1 = {"provider": prov, "ok": False, "reply": "",
+                      "error": "该模型当前未开通（8341 返回 model_not_found）",
+                      "model": "", "requestedModel": pc["model"], "fallback": False, "ms": None}
+                results.append(r1)
+                continue
             ok, out, meta = ai._ask_paid(cfg, prov, [{"role": "user", "content": "Reply with: OK"}],
                                          pc["key"], 0, 64, 0.2) if ok else (False, "未配置该渠道 Key", None)
             req_model = pc["model"]
