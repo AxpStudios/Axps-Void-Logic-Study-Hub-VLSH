@@ -307,7 +307,7 @@ Authorization: Bearer <token>
 
 ### `GET` / `POST /api/me/ai-provider` — **需登录**
 
-读/写「我用哪个 AI 后端」（`glm` 云端 / `deepseek` 本地）。
+读/写「我用哪个 AI 后端」（`glm`、`deepseek`、`claude`、`gpt`）。选项由服务端校验；Claude/GPT 需累计赞助严格大于 ¥50（站长/管理员例外），未授权选择返回 403。`/api/ai/status` 返回各供应商的 `available`、`reason` 以及模型名，不返回密钥。
 
 ### `POST /api/bookmark` — **需登录**
 
@@ -767,7 +767,7 @@ GitHub 拉不到时会返回上次的数据并标 `stale: true`。
 | `DELETE /api/admin/user?id=` | 删用户 |
 | `GET /api/admin/logs` | 操作日志（`limit` `level` `after`） |
 | `POST /api/admin/logs/clear` | 清日志 |
-| `POST /api/admin/ai` | 改 AI 配置（`api_key` `models` `default_provider`） |
+| `POST /api/admin/ai` | 改 AI 配置（`api_key` `ds_api_key` `ai_api_key`；`clear_ai_api_key` 清除聚合渠道 Key）。仅 owner，密钥不回显 |
 | `POST /api/admin/ai/test` | 测试某个后端能否调通 |
 | `POST /api/admin/purge` | 清缓存 |
 | `POST /api/admin/clear` | 危险操作，要传 `confirm` |

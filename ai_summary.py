@@ -43,6 +43,12 @@ DEFAULT_CONFIG = {
     "ds_model": "deepseek-flash",
     "ds_api_key": "",
     "ds_timeout": 60,
+    "ai_api_key": "",
+    "ai_timeout": 60,
+    "claude_base_url": "https://www.token8341.com/v1/chat/completions",
+    "claude_model": "claude-opus-5-5-cc",
+    "gpt_base_url": "https://www.token8341.com/v1/chat/completions",
+    "gpt_model": "gpt-oss-120b",
     # 视觉输入：deepseek = 带图片时自动调用 deepseek-flash 原生多模态；空/glm = 文本模型，不发送图片块
     "vision_provider": "deepseek",
     # GLM 侧的视觉模型（用户明确选择 GLM 视觉时可配置，如 glm-4.6v-flash）；空 = 不启用视觉
@@ -74,7 +80,9 @@ def save_config(cfg):
     """只落盘配置里允许出现的键，避免把别的东西写进去"""
     keys = ("enabled", "default_provider", "base_url", "models", "api_key",
             "timeout", "ds_base_url", "ds_model", "ds_api_key", "ds_timeout",
-            "max_chars", "vision_provider", "glm_vision_model")
+            "max_chars", "vision_provider", "glm_vision_model",
+            "ai_api_key", "ai_timeout", "claude_base_url", "claude_model",
+            "gpt_base_url", "gpt_model")
     out = {k: cfg[k] for k in keys if k in cfg}
     parent = os.path.dirname(AI_CONFIG_FILE)
     if parent:
@@ -97,6 +105,12 @@ def is_configured(provider=None):
     provider = provider or cfg.get("default_provider") or "glm"
     if provider == "deepseek":
         return bool((cfg.get("ds_api_key") or "").strip())
+    if provider in ("claude", "gpt", "glm_vision"):
+        if provider == "glm_vision":
+            return bool((cfg.get("api_key") or "").strip()
+                        and (cfg.get("glm_vision_model") or "").strip())
+        return bool((cfg.get("api_key") or "").strip()
+                    and (cfg.get("ai_api_key") or "").strip())
     return bool((cfg.get("api_key") or "").strip())
 
 
@@ -114,8 +128,9 @@ def list_providers():
     cfg = load_config()
     glm_key = (cfg.get("api_key") or "").strip()
     ds_key = (cfg.get("ds_api_key") or "").strip()
+    ai_key = (cfg.get("ai_api_key") or "").strip()
 
-    return [
+    out = [
         {
             "id": "glm",
             "name": "GLM 云端",
@@ -135,8 +150,45 @@ def list_providers():
             "default": (cfg.get("default_provider") or "glm") == "deepseek",
             "model": cfg.get("ds_model") or "deepseek-flash",
             "paid": True,
+            "min_sponsor": 0,
         },
     ]
+    # Claude / GPT 共用聚合通道密钥，只读展示已配置或未配置状态。
+    if glm_key or ds_key or ai_key:
+        for pid, name in (("claude", "Claude 云端"), ("gpt", "GPT 云端")):
+            ready = bool(ai_key)
+            out.append({
+                "id": pid, "name": name,
+                "desc": "%s，累计赞助超过 ¥50 解锁（站长/管理员例外）" % (
+                    cfg.get(pid + "_model") or pid),
+                "available": ready,
+                "reason": "" if ready else "nokey",
+                "default": (cfg.get("default_provider") or "glm") == pid,
+                "model": cfg.get(pid + "_model") or pid, "paid": True,
+                "min_sponsor": 50, "strict_min": True,
+            })
+    return out
+
+
+PAID_PROVIDERS = ("deepseek", "claude", "gpt")
+
+
+def paid_provider_config(cfg, provider):
+    pid = (provider or "").strip().lower()
+    if pid not in PAID_PROVIDERS:
+        return None
+    return {
+        "url": (cfg.get(pid + "_base_url")
+                or DEFAULT_CONFIG[pid + "_base_url"]),
+        "model": (cfg.get(pid + "_model")
+                  or DEFAULT_CONFIG[pid + "_model"]),
+        "key": (cfg.get("ds_api_key") if pid == "deepseek"
+                else cfg.get("ai_api_key") or "").strip(),
+        "timeout": int(cfg.get(pid + "_timeout" if pid == "deepseek"
+                               else "ai_timeout") or 60),
+        "label": "DeepSeek" if pid == "deepseek"
+                 else ("Claude" if pid == "claude" else "GPT"),
+    }
 
 
 def mask_key(key):
@@ -348,6 +400,62 @@ def _ask_glm(cfg, messages, key, retries, max_tokens, temperature, models_overri
     return False, last_err or "调用失败", None
 
 
+def _ask_paid(cfg, provider, messages, key, retries, max_tokens, temperature,
+              web_search=False):
+    """OpenAI 兼容的赞助档；仅 DeepSeek 附带其原生 web_search 工具。"""
+    pc = paid_provider_config(cfg, provider)
+    if not pc:
+        return False, "未知的 AI 后端", None
+    last_err = None
+    for attempt in range(max(0, int(retries)) + 1):
+        payload = {"model": pc["model"], "messages": messages,
+                   "temperature": temperature, "max_tokens": max_tokens,
+                   "stream": False}
+        # 只对 DeepSeek 发送 reasoning_effort=none；其他兼容端点可能拒绝该字段。
+        if provider == "deepseek":
+            payload["reasoning_effort"] = "none"
+        if web_search and provider == "deepseek":
+            payload["tools"] = [{"type": "deepseek_web_search"}]
+        try:
+            started = time.time()
+            data = _post_json(pc["url"], payload, key, pc["timeout"])
+            choices = data.get("choices") or []
+            if not choices:
+                last_err = "模型没有返回内容"
+                break
+            msg = choices[0].get("message") or {}
+            text = _clean_reply(msg.get("content"))
+            if not text:
+                last_err = "模型返回了空内容"
+                break
+            return True, text, {"model": data.get("model") or pc["model"],
+                                "provider": provider,
+                                "usage": data.get("usage") or {},
+                                "ms": int((time.time() - started) * 1000)}
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                return False, "%s API Key 无效或没有权限（HTTP %d）" % (pc["label"], e.code), None
+            if e.code == 402:
+                return False, "AI 服务额度不足，请联系站长", None
+            if e.code == 429:
+                return False, "AI 服务繁忙，请稍等十几秒再试", None
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", "replace")[:160]
+            except Exception:
+                pass
+            if 400 <= e.code < 500:
+                return False, "模型 %s 不可用（HTTP %d）%s" % (pc["model"], e.code, detail), None
+            last_err = "服务端错误（HTTP %d）" % e.code
+            if attempt < retries:
+                time.sleep(1.0)
+        except Exception as e:
+            last_err = "网络请求失败：%s" % str(e)[:100]
+            if attempt < retries:
+                time.sleep(1.0)
+    return False, last_err or "调用失败", None
+
+
 def _ask_deepseek(cfg, messages, key, retries, max_tokens, temperature,
                   web_search=False):
     """云端 DeepSeek（V4.1-Flash，模型名 deepseek-flash）。
@@ -455,6 +563,30 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
         return False, "AI 功能未启用", None
 
     want = (provider or cfg.get("default_provider") or "glm").strip().lower()
+    if want in PAID_PROVIDERS and want != "deepseek":
+        pc = paid_provider_config(cfg, want)
+        glm_key = (api_key or cfg.get("api_key") or "").strip()
+        if not pc["key"] or not glm_key:
+            return False, "站长还没有配置 %s / GLM 渠道的 Key" % pc["label"], None
+        ok, text, meta = _ask_paid(cfg, want, messages, pc["key"], retries,
+                                   max_tokens, temperature)
+        if ok:
+            return True, text, meta
+        if messages_have_image(messages):
+            gm = (cfg.get("glm_vision_model") or "").strip()
+            if gm:
+                ok2, text2, meta2 = _ask_glm(cfg, messages, glm_key, retries,
+                                             max_tokens, temperature, models_override=[gm])
+            else:
+                return False, text, meta
+        else:
+            ok2, text2, meta2 = _ask_glm(cfg, messages, glm_key, retries,
+                                         max_tokens, temperature)
+        if ok2 and meta2:
+            meta2 = dict(meta2)
+            meta2["fallback_from"] = want
+            meta2["fallback_reason"] = str(text)[:100]
+        return ok2, text2, meta2
     if want not in ("glm", "deepseek", "glm_vision"):
         want = "glm"
 
@@ -520,7 +652,7 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
 # 为什么不用 requests：项目只依赖标准库，urllib 也能做流式读取。
 
 def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
-                   reasoning_effort=None, web_search=False):
+                   reasoning_effort=None, web_search=False, usage_out=None):
     """
     流式调一个 OpenAI 兼容接口（智谱 / DeepSeek）。
     yield (kind, payload)，kind 是 "text" 或 "error"。
@@ -580,6 +712,11 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
                 obj = json.loads(line)
             except Exception:
                 continue
+            usage = obj.get("usage")
+            if isinstance(usage, dict) and usage and usage_out is not None:
+                usage_out.clear()
+                usage_out.update({"prompt_tokens": usage.get("prompt_tokens") or usage.get("input_tokens") or 0,
+                                  "completion_tokens": usage.get("completion_tokens") or usage.get("output_tokens") or 0})
             choices = obj.get("choices") or []
             if not choices:
                 continue
@@ -638,6 +775,36 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
         return
 
     want = (provider or cfg.get("default_provider") or "glm").strip().lower()
+    if want in PAID_PROVIDERS and want != "deepseek":
+        pc = paid_provider_config(cfg, want)
+        glm_key = (cfg.get("api_key") or "").strip()
+        if not pc["key"] or not glm_key:
+            yield ("error", "站长还没有配置 %s / GLM 渠道的 Key" % pc["label"])
+            return
+        if messages_have_image(messages):
+            yield ("error", "%s 暂未配置视觉输入，请文字描述图片或切换带视觉的引擎" % pc["label"])
+            return
+        got_text = False
+        usage = {}
+        err = ""
+        for kind, piece in _stream_openai(pc["url"], pc["model"], pc["key"],
+                messages, max_tokens, temperature, pc["timeout"], usage_out=usage):
+            if kind == "text":
+                got_text = True
+                yield (kind, piece)
+            elif kind == "error":
+                err = piece
+                yield (kind, piece)
+        if got_text and not err:
+            yield ("done", {"provider": want, "fallback": False, "usage": usage})
+            return
+        # 新档失败不自动跨到另一个付费厂商；仅在明确开启 GLM 后回退免费档。
+        yield ("notice", "%s 不可用，已切到免费模型" % pc["label"])
+        for kind, piece in _stream_glm(cfg, messages, glm_key, max_tokens, temperature):
+            yield (kind, piece)
+        yield ("done", {"provider": "glm", "fallback": True, "fallback_reason": err,
+                        "usage": usage})
+        return
     if want not in ("glm", "deepseek", "glm_vision"):
         want = "glm"
 
@@ -714,7 +881,7 @@ def summarize(title, body, api_key=None, retries=1, provider=None):
     # 两个后端各查各的 key。只要有一个能用就放行——选 deepseek 而没配它
     # 的时候，ask_msgs 会自动降级到免费的 GLM，不该在这里提前拦死。
     want = (provider or cfg.get("default_provider") or "glm").lower()
-    if not is_configured("glm") and not is_configured("deepseek"):
+    if not is_configured("glm") and not any(is_configured(p) for p in PAID_PROVIDERS):
         return False, "站长还没有配置任何 AI Key", None
 
     title = (title or "").strip()

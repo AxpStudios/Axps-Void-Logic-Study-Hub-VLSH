@@ -189,7 +189,7 @@ def _plan_chunk(goal, level, start_day, end_day, total_days, done_topics,
         else:
             seen[f] = 1
 
-    return True, {"rows": rows, "model": (meta or {}).get("model", "")}
+    return True, {"rows": rows, "model": (meta or {}).get("model", ""), "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 
 def plan(goal, days=7, level="", progress=None, provider=None, grade="",
@@ -353,7 +353,7 @@ def diagnose(question, my_answer, right_answer="", provider=None):
         "concept": _clip(data.get("concept"), 100),
         "steps": steps[:8],
         "practice": practice[:3],
-        "model": (meta or {}).get("model", ""),
+        "model": (meta or {}).get("model", ""), "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")},
     }
 
 
@@ -416,7 +416,7 @@ def compare(a, b, subject="", provider=None):
         "rows": rows,
         "tips": _clip(data.get("tips"), 200),
         "a": a, "b": b,
-        "model": (meta or {}).get("model", ""),
+        "model": (meta or {}).get("model", ""), "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")},
     }
 
 
@@ -463,4 +463,4 @@ def polish(text, tone="自然", provider=None):
 
     notes = [_clip(str(n), 100) for n in (data.get("notes") or []) if _clip(str(n), 100)]
     return True, {"text": new[:6000], "notes": notes[:8],
-                  "model": (meta or {}).get("model", "")}
+                  "model": (meta or {}).get("model", ""), "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}

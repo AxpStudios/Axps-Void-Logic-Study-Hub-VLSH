@@ -75,9 +75,11 @@ copy ai_config.example.json ..\ai_config.json
 | 字段 | 含义 |
 |------|------|
 | `enabled` | 所有 AI 功能的总开关 |
-| `default_provider` | `glm`（免费）或 `deepseek`（需赞助） |
+| `default_provider` | `glm`（免费）或 `deepseek`（需赞助）；Claude/GPT 在用户 AI 引擎设置内选择 |
 | `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`，原生支持图片输入） |
+| `ai_api_key` / `ai_timeout` | Claude / GPT 共用的 Token8341 渠道 Key（后台「AI 设置」保存，只回显脱敏形态） |
+| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | 固定模型 `claude-opus-5-5-cc`、`gpt-oss-120b` 与接口 `https://www.token8341.com/v1/chat/completions`；若使用新引擎请同时配置《智谱 GLM》用于失败回退 |
 | `vision_provider` / `glm_vision_model` | 图片视觉路由：`deepseek`（默认，DeepSeek 原生视觉）或 `glm`（配 `glm_vision_model`，如 `glm-4.6v-flash`） |
 | `max_chars` | 喂给 AI 的帖子正文上限 |
 

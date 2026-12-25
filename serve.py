@@ -231,6 +231,31 @@ def save_image(raw):
     return name, None
 
 
+PROVIDER_LABELS = {"glm": "GLM", "deepseek": "DeepSeek", "claude": "Claude", "gpt": "GPT"}
+
+def _apply_provider_entitlements(provs, u):
+    """密钥可用性是配置状态，用户能否调用另由服务端判定。"""
+    for p in provs:
+        pid = p.get("id")
+        if pid == "glm":
+            continue
+        if not u:
+            if p.get("available"):
+                p["available"] = False
+                p["reason"] = "paid"
+            p["reasonText"] = "登录后使用" if p.get("reason") == "paid" else p.get("reasonText", "")
+            continue
+        if not p.get("available"):
+            p["reason"] = "nokey"
+            continue
+        ok, why = billing.can_chat_provider(u.get("id"), pid)
+        if not ok:
+            p["available"] = False
+            p["reason"] = "quota" if billing.unlock_for(u.get("id"), pid)[0] else "paid"
+            p["reasonText"] = why
+    return provs
+
+
 def _has_chat_images(atts):
     return any((f.get("ext") or "").lower() in chat_att.dx.IMAGE_EXT for f in (atts or []))
 
@@ -250,13 +275,13 @@ def _vision_route(app, u, atts, ws_on=False, want=None):
         # 与普通 DeepSeek 开关同样的付费权限；免费用户若没有 DeepSeek 权限，尝试 GLM 视觉模型
         can_ds = bool(ai.is_configured("deepseek")) and bool(billing.is_active(u.get("id")))
         if can_ds:
-            ok_ds, why_ds = billing.can_use_deepseek(u.get("id"))
+            ok_ds, why_ds = billing.can_chat_provider(u.get("id"), "deepseek")
             if ok_ds:
                 return "deepseek", True, ""
         gm = (cfg.get("glm_vision_model") or "").strip()
         if gm and ai.is_configured("glm"):
             return "glm_vision", True, "图片已交给 GLM 视觉模型识别"
-        return want, False, "当前账号/模型不能使用 DeepSeek 视觉（需赞助或站长且今日额度可用）；请用文字描述图片，或联系站长配置 GLM 视觉模型"
+        return "glm", False, "当前账号/模型不能使用 DeepSeek 视觉（需赞助或站长且今日额度可用）；请用文字描述图片，或联系站长配置 GLM 视觉模型"
     # 显式选择了 GLM 视觉
     gm = (cfg.get("glm_vision_model") or "").strip()
     if gm:
@@ -1936,21 +1961,7 @@ def h_GET_api_ai_status(app, ctx):
     # 给每个后端叠上「这个用户当前能不能用」的判断。
     # 站长填了 key 不等于这个用户能用 —— DeepSeek 还要看月租和当日额度。
     provs = ai.list_providers()
-    if u:
-        for p in provs:
-            if p.get("id") != "deepseek" or not p.get("available"):
-                continue
-            ok, why = billing.can_use_deepseek(u.get("id"))
-            if not ok:
-                p["available"] = False
-                p["reason"] = "quota" if billing.is_active(u.get("id")) else "paid"
-                p["reasonText"] = why
-    else:
-        # 没登录就别暴露付费档
-        for p in provs:
-            if p.get("id") == "deepseek" and p.get("available"):
-                p["available"] = False
-                p["reason"] = "paid"
+    _apply_provider_entitlements(provs, u)
 
     return app._ok(
         enabled=bool(cfg.get("enabled")),
@@ -1976,9 +1987,10 @@ def h_GET_api_me_ai_provider(app, ctx):
         return None
     mine = _settings_str(u, "ai_provider")
     default = ai.load_config().get("default_provider") or "glm"
+    provs = ai.list_providers()
+    _apply_provider_entitlements(provs, u)
     return app._ok(provider=mine or default,
-                    inherited=not bool(mine),
-                    providers=ai.list_providers())
+                    inherited=not bool(mine), providers=provs)
 
 @route("GET", "/api/me/subscription")
 def h_GET_api_me_subscription(app, ctx):
@@ -2584,7 +2596,7 @@ def h_POST_api_ai_mindmap(app, ctx):
             prompt = mindmap.build_prompt(title, text)
             # 帖子太长会吃满上下文，截断；脑图本来也只要骨架
             excerpt = text if len(text) <= 4000 else text[:4000] + "\n…（后文略）"
-            ok, res, _meta = ai.ask(prompt, excerpt, api_key=None,
+            ok, res, _meta = ai.ask(prompt, excerpt, api_key=None, provider=app._ai_provider(u),
                                     max_tokens=900)
             if ok:
                 got, parsed = mindmap.parse_mermaid(res)
@@ -2605,6 +2617,10 @@ def h_POST_api_ai_mindmap(app, ctx):
         if not code:
             return app._err(err or "生成失败，换个帖子试试", 502)
 
+    if not code or _meta is None and source == "fallback":
+        _meta = {}
+    if isinstance(_meta, dict) and _meta.get("provider"):
+        app._ai_record(u, _meta)
     try:
         db_mod.mindmap_put(pid, code, source)
     except Exception:
@@ -2835,8 +2851,14 @@ def h_POST_api_me_ai_provider(app, ctx):
     if not u:
         return None
     want = (body.get("provider") or "").strip().lower()
-    if want not in ("glm", "deepseek", ""):
-        return app._err("后端只能是 glm 或 deepseek")
+    if want not in ("glm", "deepseek", "claude", "gpt", ""):
+        return app._err("不支持的 AI 后端")
+    if want and want != "glm" and not ai.is_configured(want):
+        return app._err("该引擎未配置，请联系站长", 503)
+    if want and want != "glm":
+        allowed, why = billing.unlock_for(u["id"], want)
+        if not allowed:
+            return app._err(why, 403)
     users = acct.load_users()
     rec = users.get(u["id"])
     if not rec:
@@ -3674,10 +3696,10 @@ def h_POST_api_chat_send(app, ctx):
         return app._err(out or "AI 回复失败", 502)
     app._ai_record(u, meta, skip_tokens=ws_on)
     # 成功用掉一轮：只记「真的问到 DeepSeek 了」的那种
-    if (meta or {}).get("provider") == "deepseek":
+    if (meta or {}).get("provider") in ai.PAID_PROVIDERS:
         billing.add_chat_turn(u.get("id"))
     # 用掉一次联网搜索
-    if ws_on and (meta or {}).get("provider") == "deepseek":
+    if ws_on and (meta or {}).get("provider") in ("deepseek", "claude", "gpt"):
         billing.add_search(u.get("id"))
 
     mid = "m_" + secrets.token_hex(8)
@@ -3773,6 +3795,7 @@ def h_POST_api_chat_stream(app, ctx):
     collected = []
     failed = ""
     provider_used = ""
+    meta_done = {}
     notice = ""
 
     # 提示前端：会话已经建好了（不管成功失败，前端都需要这个 id 续聊）
@@ -3817,7 +3840,10 @@ def h_POST_api_chat_stream(app, ctx):
                 failed = piece
                 sse({"error": piece})
             elif kind == "done":
-                provider_used = (piece or {}).get("provider", "")
+                meta_done = piece or {}
+                provider_used = meta_done.get("provider", "")
+                if isinstance(meta_done.get("usage"), dict) and (meta_done.get("usage") or {}):
+                    app._ai_record(u, {"provider": provider_used, "usage": meta_done["usage"]}, skip_tokens=ws_on)
     except Exception:
         traceback.print_exc()
         failed = "AI 调用出错"
@@ -3826,6 +3852,8 @@ def h_POST_api_chat_stream(app, ctx):
     reply = "".join(collected).strip()
 
     # 只有成功且有内容才落库（失败不留下残片）
+    if not reply and isinstance(meta_done.get("usage"), dict) and (meta_done.get("usage") or {}):
+        app._ai_record(u, {"provider": meta_done.get("provider", ""), "usage": meta_done["usage"]}, skip_tokens=False)
     if reply and not failed:
         mid = "m_" + secrets.token_hex(8)
         stored_user = text or "请阅读附带的文件。"
@@ -3838,15 +3866,17 @@ def h_POST_api_chat_stream(app, ctx):
             title = base[:24] + ("…" if len(base) > 24 else "")
         db_mod.touch_session(sid, title or None)
         # 真的问到 DeepSeek 了才记一轮（降级到 glm 的不算）
-        if provider_used == "deepseek":
+        if provider_used in ai.PAID_PROVIDERS:
             billing.add_chat_turn(u.get("id"))
         # 用掉一次联网搜索
         if ws_on and provider_used == "deepseek":
             billing.add_search(u.get("id"))
 
     sse({"done": True, "sessionId": sid, "reply": reply,
-         "model": provider_used, "error": failed, "notice": notice,
-         "attachments": atts})
+         "provider": provider_used, "model": provider_used,
+         "usage": meta_done.get("usage") or {},
+         "fallback": bool(meta_done.get("fallback")),
+         "error": failed, "notice": notice, "attachments": atts})
     print("   [chat] %s 流式完成 %d 字（%s）"
           % (u.get("name"), len(reply), provider_used or "?"), flush=True)
     return None
@@ -3900,6 +3930,7 @@ def h_POST_api_ai_ask(app, ctx):
     if not ok:
         return app._err(out or "AI 回答失败", 502)
 
+    app._ai_record(u, meta)
     print("   [rag] %s 问「%s」→ 用了 %d 篇帖子"
           % (u.get("name"), question[:24], len(used)), flush=True)
     return app._ok(answer=out, used=used,
@@ -3946,6 +3977,7 @@ def h_POST_api_ai_plan_chunk(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "生成失败", 502)
+    _ai_usage_from_result(app, u, res, app._ai_provider(u))
     return app._ok(plan=res["rows"], start=start, end=end,
                     total=total, model=res.get("model", ""))
 
@@ -3974,7 +4006,7 @@ def h_POST_api_ai_plan(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "生成失败", 502)
-    return app._ok(**res)
+    return app._ok(**_ai_usage_from_result(app, u, res, app._ai_provider(u)))
 
 @route("POST", "/api/ai/diagnose")
 def h_POST_api_ai_diagnose(app, ctx):
@@ -3997,7 +4029,7 @@ def h_POST_api_ai_diagnose(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "分析失败", 502)
-    return app._ok(**res)
+    return app._ok(**_ai_usage_from_result(app, u, res, app._ai_provider(u)))
 
 @route("POST", "/api/ai/compare")
 def h_POST_api_ai_compare(app, ctx):
@@ -4019,7 +4051,7 @@ def h_POST_api_ai_compare(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "对比失败", 502)
-    return app._ok(**res)
+    return app._ok(**_ai_usage_from_result(app, u, res, app._ai_provider(u)))
 
 @route("POST", "/api/ai/polish")
 def h_POST_api_ai_polish(app, ctx):
@@ -4040,7 +4072,7 @@ def h_POST_api_ai_polish(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "润色失败", 502)
-    return app._ok(**res)
+    return app._ok(**_ai_usage_from_result(app, u, res, app._ai_provider(u)))
 
 @route("POST", "/api/ai/code")
 def h_POST_api_ai_code(app, ctx):
@@ -4101,12 +4133,13 @@ def h_POST_api_ai_code(app, ctx):
         ok, res, _meta = ai.ask(prompt, user_msg,
                                 api_key=None,
                                 max_tokens=1200 if mode != "review" else 900,
-                                )
+                                retries=0, provider=app._ai_provider(u))
     except Exception:
         traceback.print_exc()
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "AI 调用失败", 502)
+    app._ai_record(u, _meta)
     out = res if isinstance(res, str) else str(res)
     # 补全模式：如果模型还是包了代码块，拆掉
     if mode == "complete":
@@ -4199,6 +4232,7 @@ def h_POST_api_ai_refine(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "润色失败", 502)
+    _ai_usage_from_result(app, u, res, app._ai_provider(u))
     return app._ok(title=res.get("title", ""), body=res.get("body", ""),
                     changes=res.get("changes") or [],
                     model=res.get("model", ""))
@@ -4252,6 +4286,7 @@ def h_POST_api_ai_summarize(app, ctx):
     ok, out, meta = ai.summarize(title, text, provider=app._ai_provider(u))
     if not ok:
         return app._err(out or "总结失败", 502)
+    app._ai_record(u, meta)
 
     model = (meta or {}).get("model", "")
     # ---- 写回缓存（只有真帖子才存，草稿预览不存）
@@ -4298,6 +4333,7 @@ def h_POST_api_ai_cards_to_flash(app, ctx):
         return app._err("AI 调用出错", 502)
     if not ok:
         return app._err(str(res) or "生成失败", 502)
+    _ai_usage_from_result(app, u, res, app._ai_provider(u))
     cards = (res or {}).get("cards") or []
     if not cards:
         return app._err("没生成出卡片")
@@ -4333,6 +4369,38 @@ def h_POST_api_admin_ai(app, ctx):
     if a["role"] != "owner":
         return app._err("只有站长可以修改 AI 设置", 403)
     cfg = ai.load_config()
+    api_key = body.get("ai_api_key")
+    if api_key is not None:
+        api_key = api_key.strip() if isinstance(api_key, str) else ""
+        if api_key and (len(api_key) > 512 or len(api_key) < 8 or any(ord(c) < 33 or ord(c) > 126 for c in api_key)):
+            return app._err("第三方渠道 Key 格式不对，请粘贴不含空白的密钥")
+        if api_key:
+            cfg["ai_api_key"] = api_key
+    for k in ("claude_model", "gpt_model"):
+        if k not in body:
+            continue
+        v = body.get(k)
+        if v in ("claude-opus-5-5-cc", "gpt-oss-120b"):
+            cfg[k] = v
+        else:
+            return app._err("仅支持后台指定的 Claude / GPT 模型")
+    for k in ("claude_base_url", "gpt_base_url"):
+        if k not in body:
+            continue
+        v = body.get(k)
+        if v not in ("", None, "https://www.token8341.com/v1/chat/completions"):
+            return app._err("第三方接口地址固定为审批的渠道")
+        if v:
+            cfg[k] = v
+    for k, default in (("ds_base_url", ai.DEFAULT_CONFIG["ds_base_url"]), ("ds_model", ai.DEFAULT_CONFIG["ds_model"])):
+        v = body.get(k)
+        if v is not None and (not isinstance(v, str) or v.strip() != default):
+            return app._err("DeepSeek 地址或模型已固定，不支持仅修改该字段绕过校验")
+    if "ai_timeout" in body:
+        try:
+            cfg["ai_timeout"] = max(10, min(int(body["ai_timeout"]), 600))
+        except (TypeError, ValueError):
+            pass
     key = (body.get("api_key") or "").strip()
     if key:
         # 肉眼校验：智谱 key 是一长串，不含空格，形如 id.secret 或 32 位 hex
@@ -4364,15 +4432,22 @@ def h_POST_api_admin_ai(app, ctx):
 
     # ---- 后端相关配置
     dp = (body.get("default_provider") or "").strip().lower()
-    if dp in ("glm", "deepseek"):
+    if dp in ("glm", "deepseek") and ai.is_configured(dp):
         cfg["default_provider"] = dp
-    # DeepSeek（月租档）的 key / 模型名 / 地址
-    for k in ("ds_api_key", "ds_model", "ds_base_url"):
-        v = (body.get(k) or "").strip()
-        if v:
-            cfg[k] = v
+    # DeepSeek 官方端点与模型固定；后台可写独立 Key。
+    ds_key = body.get("ds_api_key")
+    if ds_key is not None:
+        ds_key = ds_key.strip() if isinstance(ds_key, str) else ""
+        if ds_key and (len(ds_key) > 512 or len(ds_key) < 8 or any(ord(c) < 33 or ord(c) > 126 for c in ds_key)):
+            return app._err("DeepSeek API Key 格式不对")
+        if ds_key:
+            cfg["ds_api_key"] = ds_key
+    cfg["ds_model"] = ai.DEFAULT_CONFIG["ds_model"]
+    cfg["ds_base_url"] = ai.DEFAULT_CONFIG["ds_base_url"]
     if body.get("clear_ds_key"):
         cfg["ds_api_key"] = ""
+    if body.get("clear_ai_api_key"):
+        cfg["ai_api_key"] = ""
     if "ds_timeout" in body:
         try:
             cfg["ds_timeout"] = max(10, min(int(body["ds_timeout"]), 600))
@@ -4380,9 +4455,10 @@ def h_POST_api_admin_ai(app, ctx):
             pass
 
     ai.save_config(cfg)
-    print("   [ai] 站长更新了 AI 设置（智谱 key=%s, DeepSeek key=%s, 默认后端=%s, 启用=%s）"
-          % (ai.mask_key(cfg.get("api_key")) or "空",
-             ai.mask_key(cfg.get("ds_api_key")) or "空",
+    print("   [ai] 站长更新了 AI 设置（智谱=%s, DeepSeek=%s, 第三方=%s, 默认后端=%s, 启用=%s）"
+          % (bool((cfg.get("api_key") or "").strip()),
+             bool((cfg.get("ds_api_key") or "").strip()),
+             bool((cfg.get("ai_api_key") or "").strip()),
              cfg.get("default_provider"), cfg.get("enabled")), flush=True)
     return app._ok(configured=ai.is_configured(
                         (cfg.get("default_provider") or "glm")),
@@ -4390,6 +4466,7 @@ def h_POST_api_admin_ai(app, ctx):
                     models=cfg.get("models"),
                     keyHint=ai.mask_key(cfg.get("api_key")),
                     dsKeyHint=ai.mask_key(cfg.get("ds_api_key")),
+                    aiKeyHint=ai.mask_key(cfg.get("ai_api_key")),
                     ds_model=cfg.get("ds_model"),
                     default_provider=cfg.get("default_provider"),
                     providers=ai.list_providers())
@@ -4404,10 +4481,13 @@ def h_POST_api_admin_ai_test(app, ctx):
         return app._err("只有站长可以测试 AI 设置", 403)
     # 允许测试指定的后端；不指定就测所有可用后端
     want = (body.get("provider") or "").strip().lower()
-    if want in ("glm", "deepseek"):
+    if want in ("glm", "deepseek", "claude", "gpt"):
         targets = [want]
+    elif want:
+        return app._err("未知的测试后端")
     else:
-        targets = [p["id"] for p in ai.list_providers() if p.get("available")]
+        targets = [p["id"] for p in ai.list_providers()
+                   if not p.get("paid") or ai.is_configured(p["id"])]
 
     if not targets:
         return app._err("没有可用的 AI 后端", 503)
@@ -4416,7 +4496,7 @@ def h_POST_api_admin_ai_test(app, ctx):
     for prov in targets:
         ok, out, meta = ai.summarize(
             "测试", "这是一条连通性测试。请用一句话说明你收到了这条消息。",
-            api_key=body.get("api_key") or None, provider=prov)
+            api_key=(body.get("api_key") or None) if prov == "glm" else None, provider=prov)
         results.append({
             "provider": prov,
             "ok": bool(ok),
@@ -5254,8 +5334,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return ""
         want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
-        provider, _note = billing.pick_provider(u.get("id"), want)
-        return provider
+        billed, _note = billing.provider_for_user(u.get("id"), want)
+        if billed not in ("deepseek", "claude", "gpt"):
+            return "glm"
+        if not billing.is_owner(u.get("id")) and billing.is_quota_exhausted(u.get("id")):
+            return "glm"
+        return billed
 
     def _chat_provider(self, u, web_search=False):
         """
@@ -5270,11 +5354,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not u:
             return ""
         if web_search:
-            return "deepseek"
+            if billing.is_owner(u.get("id")) or billing.is_active(u.get("id")):
+                return "deepseek"
+            return "glm"
         want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
-        if want.strip().lower() == "deepseek":
-            ok, _why = billing.can_chat_deepseek(u.get("id"))
+        if want.strip().lower() in ("deepseek", "claude", "gpt"):
+            ok, _why = billing.can_chat_provider(u.get("id"), want)
             if not ok:
                 return "glm"
         return self._ai_provider(u)
@@ -5306,8 +5392,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ai.load_config().get("default_provider") or "glm")
         if ai.is_configured(provider):
             return True, ""
-        if provider == "deepseek":
-            return False, ("站长还没有配置 DeepSeek 的 Key。可以先切到免费的「GLM 云端」继续用。")
+        if provider in ("deepseek", "claude", "gpt"):
+            return False, ("站长还没有配置 %s 的 Key。可以先切到免费的「GLM 云端」继续用。" % PROVIDER_LABELS[provider])
         return False, "还没有配置智谱 API Key，请站长在后台「AI 设置」里填写"
 
     def _ai_record(self, u, meta, skip_tokens=False):
@@ -5876,6 +5962,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 db_mod.ai_cache_put(ckey, tool, pid,
                                     res, res.get("model", "") if isinstance(res, dict) else "")
             out = dict(res) if isinstance(res, dict) else {"data": res}
+            _ai_usage_from_result(self, u, out, self._ai_provider(u))
             out["cached"] = False
             if attach_notes:
                 out["fileNotes"] = attach_notes

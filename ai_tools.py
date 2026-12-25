@@ -322,7 +322,8 @@ def quiz(title, body, count=3, provider=None):
 
     if not qs:
         return False, "AI 没生成出有效的题目"
-    return True, {"questions": qs, "model": (meta or {}).get("model", "")}
+    return True, {"questions": qs, "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 
 # ------------------------------------------------------------------ 翻译
@@ -364,7 +365,8 @@ def translate(text, provider=None, direction="auto"):
     )
     if not ok:
         return False, out
-    return True, {"text": out, "model": (meta or {}).get("model", "")}
+    return True, {"text": out, "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 
 # ------------------------------------------------------------------ 查词
@@ -403,7 +405,8 @@ def dict_lookup(word, provider=None):
     )
     if not ok:
         return False, out
-    return True, {"word": word, "text": out, "model": (meta or {}).get("model", "")}
+    return True, {"word": word, "text": out, "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 
 # ------------------------------------------------------------------ 单词例句
@@ -486,6 +489,8 @@ def parse_json_retry(system, user, normalize, *, max_tokens, temperature,
             parsed, error = normalize(data)
             if error is None:
                 parsed["model"] = (meta or {}).get("model", "")
+                if meta:
+                    parsed["_meta"] = meta
                 return True, parsed
             last = str(error)
         else:
@@ -536,6 +541,7 @@ def variant(question, answer_hint="", provider=None):
         "answer": ans,
         "explain": _clip(data.get("explain"), 500),
         "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")},
     }
 
 
@@ -581,7 +587,8 @@ def cards(title, body, provider=None):
 
     if not out:
         return False, "AI 没生成出有效的卡片"
-    return True, {"cards": out, "model": (meta or {}).get("model", "")}
+    return True, {"cards": out, "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 
 # ------------------------------------------------------------------ 关键词
@@ -634,7 +641,8 @@ def keywords(title, body, provider=None):
 
     if not kws:
         return False, "AI 没提取出关键词"
-    return True, {"keywords": kws, "model": (meta or {}).get("model", "")}
+    return True, {"keywords": kws, "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 
 # ------------------------------------------------------------------ 润色
@@ -686,6 +694,7 @@ def refine(title, body, provider=None):
         "body": nb[:8000],
         "changes": changes,
         "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")},
     }
 
 
@@ -747,7 +756,8 @@ def related(title, body, candidates, provider=None):
         if len(out) >= RELATED_MAX:
             break
 
-    return True, {"ids": out, "model": (meta or {}).get("model", "")}
+    return True, {"ids": out, "model": (meta or {}).get("model", ""),
+    "_meta": {k: v for k, v in (meta or {}).items() if k in ("provider", "model", "usage")}}
 
 # ================================================================== 新功能：画像 / 组卷 / 代码报错 / 标签知识点 / 作文批改 / 路线图
 

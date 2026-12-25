@@ -33,6 +33,12 @@ DAILY_CHAT_LIMIT = 30
 # 一次搜索会把 prompt 涨到几千 tokens，不限次会把 5000 额度瞬间烧光。
 DAILY_SEARCH_LIMIT = 10
 
+# Claude / GPT 累计金额须严格大于 50；沿用相同日 token 与对话轮数上限。
+PREMIUM_MIN_SPONSOR = 50.0
+PREMIUM_PROVIDERS = ("claude", "gpt")
+PROVIDER_CAPS = {pid: {"id": pid, "daily_chat": DAILY_CHAT_LIMIT,
+                       "daily_tokens": DAILY_TOKEN_LIMIT} for pid in PREMIUM_PROVIDERS}
+
 # 免费档每分钟次数（与 ai_summary.RATE_MAX 对应，独立配置便于调整）
 FREE_RATE_MAX = 3
 FREE_RATE_WINDOW = 60
@@ -141,6 +147,46 @@ def sponsor_amount(uid):
         return float(sp.get("total_yuan") or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def unlock_for(uid, provider="deepseek"):
+    """按后端判断赞助档；站长/管理员例外，新档须累计金额严格大于 50。"""
+    provider = (provider or "glm").strip().lower()
+    if provider == "glm" or is_owner(uid):
+        return True, ""
+    amount = sponsor_amount(uid)
+    if provider == "deepseek":
+        return (True, "") if amount > 0 else (False, "DeepSeek 需要先赞助，金额随意")
+    if provider in PREMIUM_PROVIDERS:
+        if amount > PREMIUM_MIN_SPONSOR:
+            return True, ""
+        return False, "%s 需要累计赞助超过 ¥%.0f（当前 ¥%.2f）" % (
+            (provider.capitalize()), PREMIUM_MIN_SPONSOR, amount)
+    return False, "未知的 AI 后端"
+
+
+def can_chat_provider(uid, provider="deepseek"):
+    """所有付费档共用每日 30 轮与 5000 tokens；轮数仅约束聊天。"""
+    provider = (provider or "glm").strip().lower()
+    if provider not in PREMIUM_PROVIDERS and provider != "deepseek":
+        return True, ""
+    ok, why = unlock_for(uid, provider)
+    if not ok or is_owner(uid):
+        return ok, why
+    if is_quota_exhausted(uid):
+        return False, ("今天的 %d tokens 已经用完了，明天自动恢复" % DAILY_TOKEN_LIMIT)
+    if is_chat_limit_hit(uid):
+        return False, ("今天的 %d 轮对话已经用完了，明天自动恢复" % DAILY_CHAT_LIMIT)
+    return True, ""
+
+
+def provider_for_user(uid, want):
+    """得到用户的选择提示；用于订阅页展示对应的解锁/额度原因。"""
+    want = (want or "glm").strip().lower()
+    if want in PREMIUM_PROVIDERS or want == "deepseek":
+        ok, why = can_chat_provider(uid, want)
+        return want, (None if ok else why)
+    return "glm", None
 
 
 def grant(uid, amount=1.0, note=""):
@@ -549,10 +595,14 @@ def usage_summary(uid):
     active = is_active(uid)
     today_u = usage_of(uid)
     owner = is_owner(uid)
+    sponsor = sponsor_amount(uid)
     return {
         "paid": active,
         "owner": owner,
-        "sponsor": sponsor_amount(uid),
+        "sponsor": sponsor,
+        "premium_unlocked": owner or sponsor > PREMIUM_MIN_SPONSOR,
+        "premium_min_sponsor": PREMIUM_MIN_SPONSOR,
+        "provider_caps": dict(PROVIDER_CAPS),
         "today": today_u,
         # 今天的 token 额度（站长不限）
         "quota": DAILY_TOKEN_LIMIT,
@@ -586,27 +636,12 @@ def can_use_deepseek(uid):
     注意：这里**不含**每日对话轮数限制 —— 那个只针对聊天，
     摘要/翻译/出题这些工具不该被「30 轮」卡住（见 can_chat_deepseek）。
     """
-    if is_owner(uid):
-        return True, ""
-    if not is_active(uid):
-        return False, "DeepSeek 需要先赞助，金额随意"
-    if is_quota_exhausted(uid):
-        return False, ("今天的 %d tokens 已经用完了，明天自动恢复"
-                       % DAILY_TOKEN_LIMIT)
-    return True, ""
+    return can_chat_provider(uid, "deepseek")
 
 
 def can_chat_deepseek(uid):
     """聊天专用的判断：在 can_use_deepseek 之上再加「今天 30 轮」。"""
-    if is_owner(uid):
-        return True, ""
-    ok, why = can_use_deepseek(uid)
-    if not ok:
-        return False, why
-    if is_chat_limit_hit(uid):
-        return False, ("今天的 %d 轮对话已经用完了，明天自动恢复"
-                       % DAILY_CHAT_LIMIT)
-    return True, ""
+    return can_chat_provider(uid, "deepseek")
 
 
 def pick_provider(uid, want):
@@ -616,12 +651,10 @@ def pick_provider(uid, want):
     返回 (provider, note)，note 是给用户看的提示，None 表示没降级。
     """
     want = (want or "glm").strip().lower()
-    if want == "deepseek":
-        ok, why = can_use_deepseek(uid)
-        if ok:
-            return "deepseek", None
+    actual, why = provider_for_user(uid, want)
+    if actual != "glm" and why is not None:
         return "glm", why
-    return "glm", None
+    return actual, None
 
 
 def extract_usage(meta):

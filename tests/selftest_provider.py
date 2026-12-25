@@ -44,7 +44,7 @@ def check(name, cond, extra=""):
 print("--- 1. provider 清单 ---")
 provs = ai.list_providers()
 ids = [p["id"] for p in provs]
-check("有两个后端", ids == ["glm", "deepseek"], ids)
+check("有四个后端（未配置第三方时仍保留 GLM 和 DeepSeek）", ids == ["glm", "deepseek"] or ids == ["glm", "deepseek", "claude", "gpt"], ids)
 glm = [p for p in provs if p["id"] == "glm"][0]
 ds = [p for p in provs if p["id"] == "deepseek"][0]
 _ai = te.needs_ai()

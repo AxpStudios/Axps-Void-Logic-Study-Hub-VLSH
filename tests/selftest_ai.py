@@ -36,6 +36,11 @@ check("config file exists", os.path.isfile(ai.AI_CONFIG_FILE), ai.AI_CONFIG_FILE
 # 2. 未配置 Key 时明确报错
 saved = cfg.get("api_key")
 saved_ds = cfg.get("ds_api_key")
+# 使用隔离配置验证缺 Key，后续测试不改动真实生产密钥。
+saved_path = ai.AI_CONFIG_FILE
+import tempfile
+_tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+ai.AI_CONFIG_FILE = os.path.join(_tmp.name, "ai_config.json")
 try:
     # 两个后端的 key 都要清掉，否则另一个还能用，就不会报「没配 key」
     cfg["api_key"] = ""
@@ -70,22 +75,8 @@ try:
           ok is False and isinstance(msg, str) and len(msg) > 0, msg)
     print("     错误信息示例:", msg[:90])
 finally:
-    # 还原成测试前的状态。
-    #
-    # 原来这里写的是 api_key = ""，把 Key 清空了。
-    # 后果：跑一次测试，站长的 AI Key 就没了，
-    # 之后所有依赖 AI 的套件全部 503（"还没有配置智谱 API Key"）。
-    # 实测过：一次全量回归之后 ai_config.json 的 api_key 变成空字符串。
-    #
-    # 正确做法：用开头存下的 saved（原 Key）写回去。
-    cfg = ai.load_config()
-    cfg["api_key"] = saved or ""
-    if saved_ds is not None:
-        cfg["ds_api_key"] = saved_ds
-    cfg["models"] = ["glm-4-flash", "glm-4.5-flash"]
-    ai.save_config(cfg)
-    print("\n[已还原 ai_config.json，Key %s]" %
-          ("保持不变" if saved else "为空（测试前就没配）"))
+    ai.AI_CONFIG_FILE = saved_path
+    print("\n[隔离配置测试完成，生产 AI 配置未改动]")
 
 print()
 print("FAILED: %d" % len(FAILS))
