@@ -12319,17 +12319,48 @@ async function openShop() {
     // 滚动时暂停装饰动画（扫光、流光）。停下 150ms 再恢复。
     // 为什么要做：无限动画 + 大面积 backdrop-filter 会让合成器
     // 一直忙，滚动时掉帧（实测 19 FPS）。暂停后合成器只需要搬内容。
-    let scrollTimer = 0;
-    let scrolling = false;
+    let scrollTimer = 0, previousScrollY = window.scrollY, topbarFrame = 0;
+    let topbarCompact = false, topbarParked = false, scrollVelocity = 0, scrollAt = 0;
+    const updateTopbar = () => {
+      // 用页面滚动量；系统工具栏伸缩和回弹不应触发展开 / 折叠。
+      const y = Math.max(0, window.scrollY);
+      const compact = y > 42;
+      if (compact !== topbarCompact) {
+        // 从任意高度直接回锚点时不做一长段中途过渡。
+        const settle = topbarCompact ? 'is-scrolling' : '';
+        if (settle) document.body.classList.add(settle);
+        document.body.classList.toggle('is-topbar-compact', compact);
+        topbarCompact = compact;
+        if (settle) requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (document.body.classList.contains('is-topbar-compact')) document.body.classList.remove(settle);
+        }));
+      }
+      const typing = document.body.dataset.layout === 'phone' && document.activeElement?.matches('textarea, input:not([type=checkbox]):not([type=radio]), [contenteditable="true"]');
+      const hideLimit = Math.max(230, (document.querySelector('header.topbar')?.offsetHeight || 70) * 3);
+      const parked = !typing && compact && y >= hideLimit && scrollVelocity < -0.16;
+      if (parked !== topbarParked) {
+        document.body.classList.toggle('is-topbar-parked', parked);
+        topbarParked = parked;
+      }
+    };
     const onScroll = () => {
-      if (!scrolling) { scrolling = true; document.body.classList.add('is-scrolling'); }
+      const now = performance.now();
+      const y = window.scrollY;
+      const dt = Math.max(1, now - scrollAt);
+      const dy = y - previousScrollY;
+      if (dt >= 130) scrollVelocity = 0;
+      if (Math.abs(dy) > 1) scrollVelocity = dy / dt;
+      scrollAt = now; previousScrollY = y;
+      if (!document.body.classList.contains('is-scrolling')) document.body.classList.add('is-scrolling');
       clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => {
-        scrolling = false;
+        scrollVelocity = 0;
         document.body.classList.remove('is-scrolling');
       }, 150);
+      if (!topbarFrame) topbarFrame = requestAnimationFrame(() => { topbarFrame = 0; updateTopbar(); });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', () => window.scrollTo({top: window.scrollY, behavior: 'instant' }), { passive: true });
 
     // 通知轮询：30 秒一次，只在登录且有窗口焦点时跑。
     // 注意：启动时也要立刻拉一次，否则要等 30 秒红点才出现 ——

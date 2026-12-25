@@ -5831,6 +5831,75 @@ body[data-layout="phone"] header.topbar .userbox .uname { flex: 0 1 auto; max-wi
 body[data-layout="phone"] header.topbar .userbox .unname { display: none; }
 body[data-layout="phone"] header.topbar .userbox .uhandle { font-size: 10.5px; }
 
+/* 顶栏：从通栏渐收为轻量胶囊；静态视觉放在 body 上，避免与主题的 !important 抢优先级。 */
+header.topbar {
+  transition: width .34s cubic-bezier(.22,.68,.22,1), max-width .34s cubic-bezier(.22,.68,.22,1),
+              padding .34s cubic-bezier(.22,.68,.22,1), margin .34s cubic-bezier(.22,.68,.22,1),
+              top .34s cubic-bezier(.22,.68,.22,1), border-radius .34s, box-shadow .34s;
+}
+body.is-topbar-compact header.topbar {
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-width: min(560px, calc(100% - 24px));
+  box-sizing: border-box;
+  margin-inline: auto;
+  top: 10px;
+  padding: 6px 14px 6px 9px;
+  border: 1px solid rgba(110, 125, 165, .24);
+  border-radius: 999px;
+  transition-duration: .12s;
+}
+body[data-layout="phone"].is-topbar-compact header.topbar {
+  min-width: 0;
+  width: auto;
+  max-width: calc(100% - 12px);
+  padding: 6px 9px 6px 7px;
+  gap: 6px;
+}
+body.is-topbar-compact header.topbar .logo {
+  flex: 0 0 auto;
+  height: 34px;
+  transition: gap .3s, width .3s, height .3s;
+}
+body.is-topbar-compact header.topbar .logo .mark { width: 28px; height: 28px; flex-shrink: 0; }
+body.is-topbar-compact header.topbar .logo-copy { gap: 1px; }
+body.is-topbar-compact header.topbar .logo-wordmark { font-size: 12px; line-height: 13px; }
+body.is-topbar-compact header.topbar .logo-sub { display: block; margin-top: 0; font-size: 6.5px; line-height: 8px; }
+body.is-topbar-compact header.topbar .spacer {
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 2px 7px 0 2px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent, #4468ea);
+  box-shadow: 0 0 0 3px rgba(87, 115, 230, .11);
+}
+body[data-layout="phone"].is-topbar-compact header.topbar .spacer { display: none; }
+body[data-layout="phone"].is-topbar-compact header.topbar .logo-copy { display: none; }
+body.is-topbar-compact header.topbar .userbox { gap: 5px; }
+body.is-topbar-compact header.topbar .userbox .btn-sm { padding: 4px 8px; font-size: 11px; gap: 4px; }
+body.is-topbar-compact header.topbar .userbox .av { width: 22px; height: 22px; font-size: 9px; }
+body:is(.is-liquid,.ui-dark,.is-lite,.ui-reduce).is-topbar-compact header.topbar {
+  background: rgba(247, 250, 255, .92) !important;
+  border-bottom: 1px solid rgba(130, 145, 180, .26) !important;
+  box-shadow: 0 3px 16px rgba(27, 42, 78, .12), 0 1px 0 rgba(255, 255, 255, .90) inset !important;
+  backdrop-filter: blur(18px) saturate(125%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(125%) !important;
+}
+body.ui-dark.is-topbar-compact header.topbar {
+  background: rgba(24, 34, 62, .94) !important;
+  border-color: rgba(157, 180, 238, .24) !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .26) !important;
+}
+body.is-lite.is-topbar-compact header.topbar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  body.is-topbar-compact header.topbar,
+  body.is-topbar-compact header.topbar .logo { transition: none; }
+}
+body.ui-reduce.is-topbar-compact header.topbar,
+body.ui-reduce.is-topbar-compact header.topbar .logo { transition: none !important; }
+
 /* ---------------- AI 对话文件附件 ---------------- */
 .chat-attach-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;

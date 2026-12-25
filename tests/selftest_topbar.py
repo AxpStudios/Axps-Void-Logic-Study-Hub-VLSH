@@ -135,6 +135,16 @@ check("窄屏保留 AI Pro+ 顶栏入口", 'body[data-layout="phone"] #btnTutor 
 check("更多菜单的 AI/后台入口由顶栏提供",
       "role=\"menuitem\"" in HTML and "id=\"btnTutor\"" in HTML)
 
+print("\n--- F2. 滚动时变为居中浮栏 ---")
+check("平时有完整通栏，滚动胶囊用宽度、圆角与阴影过渡", 'body.is-topbar-compact header.topbar {' in _topbar_css
+      and 'transition: width .34s' in _topbar_css
+      and 'width: max-content;' in css_block('body.is-topbar-compact header.topbar {', 430)
+      and 'margin-inline: auto;' in css_block('body.is-topbar-compact header.topbar {', 430))
+check("系统减动效时立即切换", 'body.ui-reduce.is-topbar-compact header.topbar,' in _topbar_css
+      and '@media (prefers-reduced-motion: reduce) {' in _topbar_css)
+check("滚动节流帧化并限制贴顶收起方向", 'if (!topbarFrame) topbarFrame = requestAnimationFrame' in HTML
+      and 'scrollVelocity < -0.16' in HTML and 'is-topbar-parked' in HTML)
+
 print("\n--- F3. 手机端菜单可点击并可用键盘操作 ---")
 check("更多菜单声明 menu 角色", "el.setAttribute('role', 'menu');" in HTML)
 check("更多菜单带展开状态", "btn.setAttribute('aria-expanded', 'true');" in HTML)
