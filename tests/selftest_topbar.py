@@ -124,9 +124,11 @@ check("菜单里有后台", "mmAdmin" in HTML)
 check("菜单元素被清理", "moreMenuEl.remove()" in HTML)
 
 print("\n--- F2. 共用主页顶栏与窄屏收纳 ---")
-check("非洞察页顶栏采用居中的 1180 宽容器",
-      'body:not(.is-insights) header.topbar {' in HTML and
-      'max-width: 1180px;' in css_block('body:not(.is-insights) header.topbar {', 220))
+_topbar_css = READ_PAGE()
+_topbar_css = _topbar_css[_topbar_css.find("<style>"):_topbar_css.find("</style>")]
+check("所有页面沿用洞察页的宽幅顶栏，不单独限制其他页面宽度",
+      'body:not(.is-insights) header.topbar {' not in _topbar_css and
+      'margin: 0 calc(-1 * clamp(14px, 3vw, 34px));' in css_block('header.topbar {', 360))
 check("切换视图时同步洞察页标记",
       "document.body.classList.toggle('is-insights', v === 'insights');" in HTML)
 check("窄屏保留 AI Pro+ 顶栏入口", 'body[data-layout="phone"] #btnTutor { display: inline-flex; }' in HTML)

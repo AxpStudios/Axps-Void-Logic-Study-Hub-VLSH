@@ -166,7 +166,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Revision history & Diff | Append-only `post_revisions`, unified line diff on post detail, restore keeps a new revision |
 | Learning collections | Public/private collections with ordering and Markdown export |
 | Author pages, follow & feed | Public timeline/profile, badges, public collections, `follows` and following-only feed |
-| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v23`; nothing uploaded until submit |
+| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v24`; nothing uploaded until submit |
 | Personal API Tokens | `/api/tokens`, single-display `vls_` token, SHA-256 at rest, `read` (GET only) / `write` scopes, revoke and last-used time |
 | Static Python checker | `/api/code/ast-check` is AST-only and never executes submitted code; existing JS/HTML sandbox stays |
 | Online backup & restore | Admin **Data backup** supports immediate backup, download, a daily hour-minute schedule (default 03:00 local, enable/disable, retention) and confirmed restore from ZIP; a current safety snapshot is made before restore. `backup.py` uses SQLite backup API for WAL-safe snapshots with account/admin/oauth JSONs in `../backup/VLSH-date.zip`, keeping 14 copies |

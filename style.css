@@ -5809,15 +5809,6 @@ body.is-mobile :is(input, textarea, select):focus { scroll-margin-bottom: 140px;
 /* ---- 9. 横向溢出兜底：极长的 URL/代码/单词不把页面撑出横滚 ---- */
 .post-detail, .composer, .ai365-card, .about-body, .msg .bubble { overflow-wrap: anywhere; }
 
-/* 全站共用主页顶栏；站点洞察作为例外，保留其独立宽幅顶栏。 */
-body:not(.is-insights) header.topbar {
-  width: 100%;
-  max-width: 1180px;
-  margin-left: auto;
-  margin-right: auto;
-  box-sizing: border-box;
-}
-
 /* 空账号框不占宽度；用户菜单保留键盘焦点与展开状态。 */
 header.topbar .userbox:empty { display: none; }
 .more-menu [role="menuitem"]:focus-visible { outline: 2px solid #7c5cff; outline-offset: -2px; }
