@@ -126,9 +126,11 @@ check("菜单元素被清理", "moreMenuEl.remove()" in HTML)
 print("\n--- F2. 共用主页顶栏与窄屏收纳 ---")
 _topbar_css = READ_PAGE()
 _topbar_css = _topbar_css[_topbar_css.find("<style>"):_topbar_css.find("</style>")]
+_wide_nav = re.search(r'(?m)^header\.topbar\s*\{([^}]*)\}', _topbar_css)
 check("所有页面沿用洞察页的宽幅顶栏，不单独限制其他页面宽度",
       'body:not(.is-insights) header.topbar {' not in _topbar_css and
-      'margin: 0 calc(-1 * clamp(14px, 3vw, 34px));' in css_block('header.topbar {', 360))
+      _wide_nav is not None and 'margin-inline: auto;' in _wide_nav.group(1)
+      and 'width: max-content;' not in _wide_nav.group(1))
 check("切换视图时同步洞察页标记",
       "document.body.classList.toggle('is-insights', v === 'insights');" in HTML)
 check("窄屏保留 AI Pro+ 顶栏入口", 'body[data-layout="phone"] #btnTutor { display: inline-flex; }' in HTML)
@@ -136,14 +138,37 @@ check("更多菜单的 AI/后台入口由顶栏提供",
       "role=\"menuitem\"" in HTML and "id=\"btnTutor\"" in HTML)
 
 print("\n--- F2. 滚动时变为居中浮栏 ---")
-check("平时有完整通栏，滚动胶囊用宽度、圆角与阴影过渡", 'body.is-topbar-compact header.topbar {' in _topbar_css
-      and 'transition: width .34s' in _topbar_css
-      and 'width: max-content;' in css_block('body.is-topbar-compact header.topbar {', 430)
-      and 'margin-inline: auto;' in css_block('body.is-topbar-compact header.topbar {', 430))
-check("系统减动效时立即切换", 'body.ui-reduce.is-topbar-compact header.topbar,' in _topbar_css
-      and '@media (prefers-reduced-motion: reduce) {' in _topbar_css)
-check("滚动节流帧化并限制贴顶收起方向", 'if (!topbarFrame) topbarFrame = requestAnimationFrame' in HTML
-      and 'scrollVelocity < -0.16' in HTML and 'is-topbar-parked' in HTML)
+_expanded_nav = re.search(r'(?m)^header\.topbar \{([^}]*)\}', _topbar_css)
+_surface = _expanded_nav.group(0) if _expanded_nav else ''
+check("页首通栏，滚离后胶囊浮在顶部，不拦截滚动", 'body::after {' in _topbar_css
+      and 'position: fixed;' in _surface and 'left: 0; right: 0;' in _surface
+      and all(x not in css_block(_surface, 120).replace(_surface, '', 1) for x in ('position: sticky;', 'left: 50%;')))
+check("平时通栏，滚离页首后切换成居中圆角胶囊", 'body.is-topbar-compact header.topbar {' in _topbar_css
+      and 'width: max-content;' in css_block('body.is-topbar-compact header.topbar {', 360)
+      and 'margin-inline: auto;' in css_block('body.is-topbar-compact header.topbar {', 360)
+      and '--topbar-shape' not in _topbar_css and '--topbar-inbound' not in _topbar_css, _surface[:240])
+check("系统减动效时关闭顶栏过渡", '@media (prefers-reduced-motion: reduce) {' in _topbar_css
+      and 'body:is(.ui-reduce, .is-topbar-resetting) header.topbar,' in _topbar_css
+      and 'body:is(.ui-reduce, .is-topbar-resetting) header.topbar * { transition: none !important; animation: none !important; }' in _topbar_css)
+_scroll_js = HTML[HTML.index('(function topbarScroll() {'):]
+_scroll_js = _scroll_js[:_scroll_js.index('    })();')]
+check("滚动立即收敛，回顶恢复宽栏，不用速度或滚动位置抢坐标", 'const y = Math.max(0, window.scrollY);' in _scroll_js
+      and 'const dockPoint = (enter) =>' in _scroll_js
+      and 'parked = y > dockPoint(parked);' in _scroll_js
+      and "document.body.classList.toggle('is-topbar-compact', parked);" in _scroll_js
+      and 'window.scrollTo(' not in _scroll_js)
+check("通栏与浮栏之间由原生 CSS 过渡，而不是逐帧设置内联几何",
+      'var(--topbar-shape' not in _topbar_css and 'var(--topbar-inbound' not in _topbar_css
+      and 'header.style.' not in _scroll_js and '.animate(' not in _scroll_js)
+check("宽度过渡覆盖左右居中与圆角，支持系统减动效", all(n in (_expanded_nav.group(1) if _expanded_nav else '') for n in
+      ('transition: top ', 'width .34s ', 'padding .34s ', 'border-radius .34s '))
+      and 'const reduced = window.matchMedia(' in _scroll_js
+      and "document.body.classList.add('is-topbar-resetting');" in _scroll_js
+      and "document.body.classList.remove('is-topbar-resetting')" in _scroll_js
+      and 'typeof worker' not in _scroll_js)
+check("浏览器的焦点、尺寸和系统减动效变化也会刷新顶栏状态", "window.addEventListener('focus', wake" in _scroll_js
+      and "window.addEventListener('resize', wake" in _scroll_js
+      and "reduced.matches || document.body.classList.contains('ui-reduce')" in _scroll_js)
 
 print("\n--- F3. 手机端菜单可点击并可用键盘操作 ---")
 check("更多菜单声明 menu 角色", "el.setAttribute('role', 'menu');" in HTML)
@@ -219,6 +244,16 @@ check("JS 花括号平衡", js.count("{") == js.count("}"),
 check("主样式表只有一个", HTML.count("VLSH 主样式表") == 1,
       HTML.count("VLSH 主样式表"))
 check("引用了 style.css", "/style.css" in HTML)
+
+print("\n--- J. 更新后拿到同一版样式，不加载旧壳 ---")
+_sw = open(os.path.join(HERE, 'service-worker.js'), encoding='utf-8').read()
+check("程序资源先联网，不永久吃旧缓存", 'function isAsset(url)' in _sw and 'isAsset(req)' in _sw or 'if (isAsset(url)) {' in _sw
+      and 'return isStatic(url) || /\\.(css|js)$/i.test(url.pathname);' in _sw)
+check("缓存写入完成后再返回响应", 'await cache.put(request, resp.clone());' in _sw)
+_sw_version = re.search(r"const VERSION = '(anstudy-v\d+)';", _sw)
+check("PWA 缓存版本号在两份说明中同步", bool(_sw_version)
+      and all(_sw_version.group(1) in open(os.path.join(HERE, name), encoding='utf-8').read()
+              for name in ('README.md', 'README.zh-CN.md')))
 
 print()
 print("FAILED: %d" % len(FAILS))

@@ -32,6 +32,7 @@
 
 <div id="app">
   <header class="topbar">
+    <span class="topbar-surface" aria-hidden="true"></span>
     <div class="logo" id="logoHome">
       <img class="mark" src="/assets/icon-logo.png?v=3" alt="Axp's Void Logic Study Hub" width="42" height="42">
       <div class="logo-copy">
@@ -1849,20 +1850,22 @@ vague | adj. 模糊的"></textarea>
       <div class="glass" style="padding:16px;margin-top:12px">
         <div class="t" style="font-weight:700;margin-bottom:10px">Claude / GPT · 累计赞助超过 ¥50</div>
         <div class="field">
-          <label>Token8341 渠道 Key（留空不修改，不会回显）</label>
-          <input id="aiRelayKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="站长粘贴渠道 Key">
-          <div class="hint" id="aiRelayHint">渠道未配置</div>
+          <label for="claudeRelayKey">Claude · LMU 线路 Key（留空不修改，不会回显）</label>
+          <input id="claudeRelayKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="粘贴 Claude 线路的 LMU Key">
+          <label for="gptRelayKey">GPT 及其他候选 · LMU 线路 Key（留空不修改，不会回显）</label>
+          <input id="gptRelayKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="粘贴 GPT 线路的 LMU Key">
+          <div class="hint" id="aiRelayHint">未配置 LMU 线路</div>
         </div>
         <div class="row2">
           <div class="field"><label>Claude 模型</label><input id="claudeModelInput" value="claude-opus-5-5" readonly></div>
           <div class="field"><label>GPT 模型</label><input id="gptModelInput" value="gpt-6-astra" readonly></div>
         </div>
-        <div class="hint" style="margin-bottom:10px">代理接口：<code>https://www.token8341.com/v1</code>。两档共用独立渠道 Key，与 DeepSeek 分开；测试不经过 GLM 回退；实际对话若渠道失败仍回退 GLM。</div>
+        <div class="hint" style="margin:8px 0 10px">LMU OpenAI 兼容接口：<code>https://api.lmuai.ai/v1</code>。每条线路只读自己的 Key，互不沿用；免费 GLM 与直连 DeepSeek 不受影响。连通测试按实际返回的模型核对。</div>
         <div class="msg" id="aiRelayMsg" style="text-align:left"></div>
         <div class="toolbar-row">
           <button class="btn btn-sm" id="btnAiRelayTest">测试 Claude</button>
           <button class="btn btn-sm" id="btnGptRelayTest">测试 GPT</button>
-          <button class="btn btn-sm btn-danger" id="btnAiRelayClear">清除渠道 Key</button>
+          <button class="btn btn-sm btn-danger" id="btnAiRelayClear">清除 LMU Key</button>
           <button class="btn btn-sm btn-primary" id="btnAiRelaySave">保存 Claude / GPT</button>
         </div>
       </div>
@@ -3354,6 +3357,12 @@ vague | adj. 模糊的"></textarea>
     const p = list.find(x => x.id === id);
     return (p && p.name) || AI_PROVIDER_NAMES[id] || id || 'GLM 云端';
   }
+  function aiProviderIdFromModel(model) {
+    const list = ((state.aiStatus && state.aiStatus.providers) || []).filter(p => !p.pending);
+    const found = list.find(p => model && p.model === model);
+    if (found) return found.id;
+    return (state.aiStatus && state.aiStatus.my_provider) || '';
+  }
 
   async function loadAiPicker() {
     const box = $('aiPick');
@@ -3411,7 +3420,7 @@ vague | adj. 模糊的"></textarea>
             if (why === 'paid') {
               toast(p.min_sponsor ? (p.name + ' 需累计赞助超过 ¥' + p.min_sponsor) : 'DeepSeek 需要赞助，金额随意（见上方「赞助」）', true);
             } else if (why === 'pending') {
-              toast('该模型暂未在 8341 开通（当前账号没有可用通道）', true);
+              toast('该模型在 LMU 尚未启用，需站长开通并实测后使用', true);
             } else if (why === 'quota') {
               toast(el.dataset.why || '今日额度已用完，明天自动恢复', true);
             } else if (why === 'nokey') {
@@ -8976,13 +8985,13 @@ vague | adj. 模糊的"></textarea>
     const relay = (r.providers || []).find(p => p.id === 'claude') || {};
     const gptRelay = (r.providers || []).find(p => p.id === 'gpt') || {};
     if ($('aiRelayKey')) {
-      $('aiRelayKey').value = '';
+      ['aiRelayKey','gptRelayKey','claudeRelayKey'].forEach(k => { if ($(k)) $(k).value = ''; });
       $('claudeModelInput').value = relay.model || 'claude-opus-5-5';
       $('gptModelInput').value = gptRelay.model || 'gpt-6-astra';
-      $('aiRelayKey').placeholder = r.aiKeyHint ? '已配置，留空保持不变' : '粘贴 Token8341 渠道 Key';
-      $('aiRelayHint').textContent = (relay.available || gptRelay.available)
-        ? '渠道 Key 已保存；Claude、GPT 共用，独立于 DeepSeek。'
-        : (r.aiKeyHint ? '渠道 Key 已保存；请点下方测试确认可用模型。' : '尚未配置；Claude / GPT 测试不回退 GLM。');
+      $('claudeRelayKey').placeholder = r.claudeKeyHint ? '已保存 ' + r.claudeKeyHint + '，留空不修改' : '粘贴 Claude 线路的 LMU Key';
+      $('gptRelayKey').placeholder = r.aiKeyHint ? '已保存 ' + r.aiKeyHint + '，留空不修改' : '粘贴 GPT 线路的 LMU Key';
+      $('aiRelayHint').textContent = 'LMU Key 状态：Claude ' + (r.claudeKeyHint || '未配置') +
+        '；GPT ' + (r.aiKeyHint || '未配置') + '（仅显示脱敏值）';
       $('aiRelayMsg').textContent = '';
     }
 
@@ -9033,22 +9042,24 @@ vague | adj. 模糊的"></textarea>
   async function saveRelaySettings() {
     const msg = $('aiRelayMsg');
     msg.classList.remove('ok');
-    const key = ($('aiRelayKey').value || '').trim();
     const body = { claude_model: $('claudeModelInput').value, gpt_model: $('gptModelInput').value };
-    if (key) body.ai_api_key = key;
+    const gptKey = ($('gptRelayKey') || {}).value;
+    const claudeKey = ($('claudeRelayKey') || {}).value;
+    if (gptKey && gptKey.trim()) body.relay_api_key = gptKey.trim();
+    if (claudeKey && claudeKey.trim()) body.claude_api_key = claudeKey.trim();
     const r = await adminApi('/api/admin/ai', { method: 'POST', body });
     if (!r.ok) { msg.textContent = r.error || '保存失败'; return; }
-    $('aiRelayKey').value = '';
+    ['aiRelayKey','gptRelayKey','claudeRelayKey'].forEach(k => { if ($(k)) $(k).value = ''; });
     msg.classList.add('ok');
-    msg.textContent = r.aiKeyHint ? '已保存聚合渠道 Key（' + r.aiKeyHint + '）' : '渠道 Key 仍为空';
+    msg.textContent = '已保存；Claude ' + (r.claudeKeyHint || '未配置') + '，GPT ' + (r.aiKeyHint || '未配置');
     adminAi();
   }
-  async function clearRelayKey() {
-    if (!confirm('清除 Claude / GPT 聚合渠道 Key？两档会暂时不可用。')) return;
-    const r = await adminApi('/api/admin/ai', { method: 'POST', body: { clear_ai_api_key: true, claude_model: $('claudeModelInput').value, gpt_model: $('gptModelInput').value } });
+  async function clearRelayKey(provider) {
+    if (!confirm('清除 ' + provider + ' 的 LMU 渠道 Key？只影响该线路。')) return;
+    const r = await adminApi('/api/admin/ai', { method: 'POST', body: provider === 'gpt' ? { clear_relay_api_key: true } : provider === 'claude' ? { clear_claude_api_key: true } : { clear_relay_api_key: true, clear_claude_api_key: true, clear_ai_api_key: true } });
     const msg = $('aiRelayMsg');
     msg.classList.toggle('ok', !!r.ok);
-    msg.textContent = r.ok ? '聚合渠道 Key 已清除' : (r.error || '清除失败');
+    msg.textContent = r.ok ? 'LMU 渠道 Key 已清除，GLM / 直连 DeepSeek 不变' : (r.error || '清除失败');
     if (r.ok) adminAi();
   }
   async function testRelaySettings(provider) {
@@ -9064,8 +9075,10 @@ vague | adj. 模糊的"></textarea>
         msg.textContent = '连通正常 · ' + (result.requestedModel || result.model || '') +
           ' → 实际 ' + (result.model || '？') + '：' + String(result.reply || '').slice(0, 80);
         msg.classList.add('ok');
-      } else {
+      } else if (result) {
         msg.textContent = (result && result.error) || r.error || '测试失败（未回退到 GLM）';
+      } else {
+        msg.textContent = r.error || '测试失败（未回退到 GLM）';
       }
     } catch (e) { msg.textContent = '测试失败'; }
     finally { btn.disabled = false; }
@@ -9203,9 +9216,10 @@ vague | adj. 模糊的"></textarea>
       ? '<div class="md-body"><span class="typing"><i></i><i></i><i></i></span></div>'
       : '<div class="md-body">' + esc(content || '') + '</div>';
     const attHtml = role === 'user' ? chatBubbleAttachments(arguments[3]) : '';
+    const label = role === 'ai' ? '<span class="chat-model-label">' + esc(aiProviderName(aiProviderIdFromModel(''))) + '</span>' : '';
     return '<div class="msg ' + (role === 'user' ? 'user' : 'ai') + '">' +
       '<div class="ava">' + esc(ava) + '</div>' +
-      '<div class="bubble"><div class="tagline">' + esc(who) + '</div>' + attHtml + body + '</div>' +
+      '<div class="bubble"><div class="tagline">' + esc(who) + label + '</div>' + attHtml + body + '</div>' +
       '</div>';
   }
 
@@ -9577,6 +9591,10 @@ vague | adj. 模糊的"></textarea>
             }
           }
           if (obj.done) {
+            if (obj.model && !obj.fallback) {
+              const chatModel = log.querySelector('.msg.ai:last-child .chat-model-label');
+              if (chatModel) chatModel.textContent = aiProviderName(aiProviderIdFromModel(obj.model));
+            }
             if (obj.usage || obj.provider) loadSubscription();
             if (obj.error && !acc) acc = obj.error;
             if (obj.error) streamFailed = true;
@@ -9938,7 +9956,9 @@ vague | adj. 模糊的"></textarea>
     $('btnDsSave').onclick = saveDsSettings;
     $('btnDsClearKey').onclick = clearDsKey;
     if ($('btnAiRelaySave')) $('btnAiRelaySave').onclick = saveRelaySettings;
-    if ($('btnAiRelayClear')) $('btnAiRelayClear').onclick = clearRelayKey;
+    if ($('btnAiRelayClear')) $('btnAiRelayClear').onclick = () => clearRelayKey('all');
+    if ($('btnGptRelayClear')) $('btnGptRelayClear').onclick = () => clearRelayKey('gpt');
+    if ($('btnClaudeRelayClear')) $('btnClaudeRelayClear').onclick = () => clearRelayKey('claude');
     if ($('btnAiRelayTest')) $('btnAiRelayTest').onclick = () => testRelaySettings('claude');
     if ($('btnGptRelayTest')) $('btnGptRelayTest').onclick = () => testRelaySettings('gpt');
     $('btnAiTest').onclick = testAi;
@@ -12272,6 +12292,8 @@ async function openShop() {
   }
 
   async function boot() {
+    // 先显示登录/列表页；不要等可选扩展脚本下载完，才能让顶栏动画及时初始化。
+    show(state.me ? 'list' : (state.token ? 'list' : 'auth'));
     // PWA：注册 Service Worker（静默失败，不影响主流程）
     try { registerSW(); } catch (e) {}
 
@@ -12319,48 +12341,67 @@ async function openShop() {
     // 滚动时暂停装饰动画（扫光、流光）。停下 150ms 再恢复。
     // 为什么要做：无限动画 + 大面积 backdrop-filter 会让合成器
     // 一直忙，滚动时掉帧（实测 19 FPS）。暂停后合成器只需要搬内容。
-    let scrollTimer = 0, previousScrollY = window.scrollY, topbarFrame = 0;
-    let topbarCompact = false, topbarParked = false, scrollVelocity = 0, scrollAt = 0;
-    const updateTopbar = () => {
-      // 用页面滚动量；系统工具栏伸缩和回弹不应触发展开 / 折叠。
-      const y = Math.max(0, window.scrollY);
-      const compact = y > 42;
-      if (compact !== topbarCompact) {
-        // 从任意高度直接回锚点时不做一长段中途过渡。
-        const settle = topbarCompact ? 'is-scrolling' : '';
-        if (settle) document.body.classList.add(settle);
-        document.body.classList.toggle('is-topbar-compact', compact);
-        topbarCompact = compact;
-        if (settle) requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (document.body.classList.contains('is-topbar-compact')) document.body.classList.remove(settle);
-        }));
+    // 页首宽栏，滚过顶部留白后固定为轻量胶囊；滑动途中立即折叠，回顶即复原。
+    (function topbarScroll() {
+      const header = document.querySelector('header.topbar');
+      if (!header) return;
+      let headerHeight = header.offsetHeight;
+      const measure = () => { headerHeight = header.offsetHeight; };
+      window.addEventListener('resize', measure, { passive: true });
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const narrow = window.matchMedia('(max-width: 659px)');
+      let frame = 0, motionFrame = 0, lastY = Math.max(0, window.scrollY), parked = document.body.classList.contains('is-topbar-compact'), reducedSaved = null;
+      const dockPoint = (enter) => {
+        const edge = narrow.matches ? 22 : Math.max(36, headerHeight + 10);
+        return parked ? edge - 6 : edge + 12;
+      };
+      const updateMotion = (off) => {
+        if (off === reducedSaved) return;
+        if (off) document.body.classList.add('is-topbar-resetting');
+        reducedSaved = off;
+        if (off) return;
+        cancelAnimationFrame(motionFrame);
+        motionFrame = requestAnimationFrame(() => {
+          motionFrame = requestAnimationFrame(() => {
+            motionFrame = requestAnimationFrame(() => document.body.classList.remove('is-topbar-resetting'));
+          });
+        });
+      };
+      const respectMotion = () => {
+        updateMotion(reduced.matches || document.body.classList.contains('ui-reduce'));
+      };
+      const paint = () => {
+        frame = 0;
+        respectMotion();
+        const y = Math.max(0, window.scrollY);
+        parked = y > dockPoint(parked);
+        document.body.classList.toggle('is-scrolling', Math.abs(y - lastY) > 1);
+        document.body.classList.toggle('is-topbar-compact', parked);
+        lastY = y;
+      };
+      const wake = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(paint); };
+      window.addEventListener('scroll', () => {
+        wake();
+      }, { passive: true });
+      window.addEventListener('pageshow', wake, { passive: true });
+      narrow.addEventListener?.('change', wake);
+      reduced.addEventListener?.('change', respectMotion);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { respectMotion(); wake(); } });
+      window.addEventListener('focus', wake, { passive: true });
+      window.addEventListener('resize', wake, { passive: true });
+      window.addEventListener('vls-topbar-motion', respectMotion);
+      document.fonts?.ready.then(measure).then(wake);
+      if (navigator.serviceWorker) {
+        navigator.serviceWorker.addEventListener('controllerchange', respectMotion);
+        navigator.serviceWorker.ready.then(reg => {
+          reg.addEventListener('updatefound', () => {
+            const worker = reg.installing;
+            if (worker) worker.addEventListener('statechange', respectMotion);
+          });
+        });
       }
-      const typing = document.body.dataset.layout === 'phone' && document.activeElement?.matches('textarea, input:not([type=checkbox]):not([type=radio]), [contenteditable="true"]');
-      const hideLimit = Math.max(230, (document.querySelector('header.topbar')?.offsetHeight || 70) * 3);
-      const parked = !typing && compact && y >= hideLimit && scrollVelocity < -0.16;
-      if (parked !== topbarParked) {
-        document.body.classList.toggle('is-topbar-parked', parked);
-        topbarParked = parked;
-      }
-    };
-    const onScroll = () => {
-      const now = performance.now();
-      const y = window.scrollY;
-      const dt = Math.max(1, now - scrollAt);
-      const dy = y - previousScrollY;
-      if (dt >= 130) scrollVelocity = 0;
-      if (Math.abs(dy) > 1) scrollVelocity = dy / dt;
-      scrollAt = now; previousScrollY = y;
-      if (!document.body.classList.contains('is-scrolling')) document.body.classList.add('is-scrolling');
-      clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => {
-        scrollVelocity = 0;
-        document.body.classList.remove('is-scrolling');
-      }, 150);
-      if (!topbarFrame) topbarFrame = requestAnimationFrame(() => { topbarFrame = 0; updateTopbar(); });
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', () => window.scrollTo({top: window.scrollY, behavior: 'instant' }), { passive: true });
+      wake();
+    })();
 
     // 通知轮询：30 秒一次，只在登录且有窗口焦点时跑。
     // 注意：启动时也要立刻拉一次，否则要等 30 秒红点才出现 ——

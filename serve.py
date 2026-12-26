@@ -3843,7 +3843,7 @@ def h_POST_api_chat_stream(app, ctx):
             elif kind == "done":
                 meta_done = piece or {}
                 provider_used = meta_done.get("provider", "")
-                if isinstance(meta_done.get("usage"), dict) and (meta_done.get("usage") or {}):
+                if not notice and isinstance(meta_done.get("usage"), dict) and (meta_done.get("usage") or {}):
                     app._ai_record(u, {"provider": provider_used, "usage": meta_done["usage"]}, skip_tokens=ws_on)
     except Exception:
         traceback.print_exc()
@@ -3874,7 +3874,9 @@ def h_POST_api_chat_stream(app, ctx):
             billing.add_search(u.get("id"))
 
     sse({"done": True, "sessionId": sid, "reply": reply,
-         "provider": provider_used, "model": provider_used,
+         "provider": provider_used,
+         "model": meta_done.get("model") or provider_used,
+         "requestedProvider": base_provider if base_provider != "glm" or vision_provider == "glm" else vision_provider,
          "usage": meta_done.get("usage") or {},
          "fallback": bool(meta_done.get("fallback")),
          "error": failed, "notice": notice, "attachments": atts})
@@ -4377,6 +4379,15 @@ def h_POST_api_admin_ai(app, ctx):
             return app._err("第三方渠道 Key 格式不对，请粘贴不含空白的密钥")
         if api_key:
             cfg["ai_api_key"] = api_key
+    relay_key = body.get("relay_api_key")
+    claude_key = body.get("claude_api_key")
+    for value in (relay_key, claude_key):
+        if value is not None and (not isinstance(value, str) or (value.strip() and (len(value.strip()) > 512 or len(value.strip()) < 8 or not all(33 <= ord(c) < 127 for c in value.strip())))):
+            return app._err("LMU Key 格式不对，请粘贴完整密钥")
+    if isinstance(relay_key, str) and relay_key.strip():
+        cfg["relay_api_key"] = relay_key.strip()
+    if isinstance(claude_key, str) and claude_key.strip():
+        cfg["claude_api_key"] = claude_key.strip()
     for k in ("claude_model", "gpt_model"):
         if k not in body:
             continue
@@ -4385,14 +4396,20 @@ def h_POST_api_admin_ai(app, ctx):
             cfg[k] = v.strip()
         else:
             return app._err("仅支持已验证可用的 Claude / GPT 渠道模型")
-    for k in ("claude_base_url", "gpt_base_url"):
+    for k in ("claude_base_url", "gpt_base_url", "relay_base_url"):
         if k not in body:
             continue
         v = body.get(k)
-        if not isinstance(v, str) or v not in ("", "https://www.token8341.com/v1/chat/completions"):
-            return app._err("第三方接口地址固定为审批的渠道")
+        valid_urls = ("", ai.DEFAULT_CONFIG[k], ai.LMU_BASE_URL, ai.LMU_BASE_URL + "/models")
+        if not isinstance(v, str) or v not in valid_urls:
+            return app._err("第三方接口地址仅允许 LMU 的已审批地址")
         if v:
-            cfg[k] = v
+            if k == "relay_base_url":
+                cfg[k] = ai.LMU_BASE_URL + "/models"
+            elif k == "claude_base_url":
+                cfg[k] = ai.DEFAULT_CONFIG[k]
+            else:
+                cfg[k] = ai.LMU_BASE_URL
     for k, default in (("ds_base_url", ai.DEFAULT_CONFIG["ds_base_url"]), ("ds_model", ai.DEFAULT_CONFIG["ds_model"])):
         v = body.get(k)
         if v is not None and (not isinstance(v, str) or v.strip() != default):
@@ -4449,6 +4466,10 @@ def h_POST_api_admin_ai(app, ctx):
         cfg["ds_api_key"] = ""
     if body.get("clear_ai_api_key"):
         cfg["ai_api_key"] = ""
+    if body.get("clear_relay_api_key"):
+        cfg["relay_api_key"] = ""
+    if body.get("clear_claude_api_key"):
+        cfg["claude_api_key"] = ""
     if "ds_timeout" in body:
         try:
             cfg["ds_timeout"] = max(10, min(int(body["ds_timeout"]), 600))
@@ -4456,10 +4477,10 @@ def h_POST_api_admin_ai(app, ctx):
             pass
 
     ai.save_config(cfg)
-    print("   [ai] 站长更新了 AI 设置（智谱=%s, DeepSeek=%s, 第三方=%s, 默认后端=%s, 启用=%s）"
+    print("   [ai] 站长更新了 AI 设置（智谱=%s, DeepSeek=%s, Claude=%s, GPT=%s, 默认后端=%s, 启用=%s）"
           % (bool((cfg.get("api_key") or "").strip()),
              bool((cfg.get("ds_api_key") or "").strip()),
-             bool((cfg.get("ai_api_key") or "").strip()),
+             bool(ai.is_configured("claude")), bool(ai.is_configured("gpt")),
              cfg.get("default_provider"), cfg.get("enabled")), flush=True)
     return app._ok(configured=ai.is_configured(
                         (cfg.get("default_provider") or "glm")),
@@ -4467,7 +4488,8 @@ def h_POST_api_admin_ai(app, ctx):
                     models=cfg.get("models"),
                     keyHint=ai.mask_key(cfg.get("api_key")),
                     dsKeyHint=ai.mask_key(cfg.get("ds_api_key")),
-                    aiKeyHint=ai.mask_key(cfg.get("ai_api_key")),
+                    claudeKeyHint=ai.mask_key(cfg.get("claude_api_key")),
+                    aiKeyHint=ai.mask_key(cfg.get("relay_api_key")),
                     ds_model=cfg.get("ds_model"),
                     default_provider=cfg.get("default_provider"),
                     providers=ai.list_providers())
@@ -4498,21 +4520,20 @@ def h_POST_api_admin_ai_test(app, ctx):
     for prov in targets:
         if prov in ("claude", "gpt") or prov in ai.RELAY_PENDING_MODELS:
             pc = ai.paid_provider_config(cfg, prov)
-            ok = bool(cfg.get("enabled") and pc["key"] and (cfg.get("api_key") or "").strip())
-            if prov in ai.RELAY_PENDING_MODELS and not ok:
-                r1 = {"provider": prov, "ok": False, "reply": "",
-                      "error": "该模型当前未开通（8341 返回 model_not_found）",
-                      "model": "", "requestedModel": pc["model"], "fallback": False, "ms": None}
-                results.append(r1)
-                continue
+            ok = bool(cfg.get("enabled") and pc["key"] and pc["url"])
             ok, out, meta = ai._ask_paid(cfg, prov, [{"role": "user", "content": "Reply with: OK"}],
-                                         pc["key"], 0, 64, 0.2) if ok else (False, "未配置该渠道 Key", None)
+                                         pc["key"], 0, 64, 0.2) if ok else (False, "未配置该渠道 Key 或所选接口不支持", None)
             req_model = pc["model"]
             actual_model = (meta or {}).get("model") or ""
             matches = bool(actual_model.strip().lower() == req_model.strip().lower())
             ok = bool(ok and matches)
+            error = ""
+            if not ok:
+                error = (str(out or "请求失败") if not meta else
+                         "实际模型与所选模型不一致" if matches else
+                         "渠道返回模型 " + (actual_model or "未知") + "，与所选 " + req_model + " 不一致")
             results.append({"provider": prov, "ok": ok, "reply": out if ok else "",
-                            "error": "" if ok else (str(out or "实际模型与所选模型不一致") if matches else "渠道返回模型 " + (actual_model or "未知") + "，与所选 " + req_model + " 不一致"),
+                            "error": error,
                             "model": actual_model, "requestedModel": req_model,
                             "fallback": bool(meta and not matches),
                             "ms": (meta or {}).get("ms")})
@@ -5355,14 +5376,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """
         if not u:
             return ""
-        want = _settings_str(u, "ai_provider")
-        want = want or (ai.load_config().get("default_provider") or "glm")
-        billed, _note = billing.provider_for_user(u.get("id"), want)
-        if billed not in ("deepseek", "claude", "gpt"):
+        want = (_settings_str(u, "ai_provider") or
+                ai.load_config().get("default_provider") or "glm").strip().lower()
+        if want not in ("deepseek", "claude", "gpt") or not ai.is_configured(want):
             return "glm"
         if not billing.is_owner(u.get("id")) and billing.is_quota_exhausted(u.get("id")):
             return "glm"
-        return billed
+        return want
 
     def _chat_provider(self, u, web_search=False):
         """
@@ -5377,13 +5397,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not u:
             return ""
         if web_search:
-            if billing.is_owner(u.get("id")) or billing.is_active(u.get("id")):
+            if (billing.is_owner(u.get("id")) or billing.is_active(u.get("id"))) and ai.is_configured("deepseek"):
                 return "deepseek"
             return "glm"
         want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
-        if want.strip().lower() in ("deepseek", "claude", "gpt"):
-            ok, _why = billing.can_chat_provider(u.get("id"), want)
+        wanted = want.strip().lower()
+        if wanted in ("deepseek", "claude", "gpt") and not ai.is_configured(wanted):
+            return "glm"
+        if wanted in ("deepseek", "claude", "gpt"):
+            ok, _why = billing.can_chat_provider(u.get("id"), wanted)
             if not ok:
                 return "glm"
         return self._ai_provider(u)

@@ -32,7 +32,13 @@ import colorlog as cl   # noqa: E402
 import ai_summary as ai # noqa: E402
 
 RES = []
-
+# 使用独立配置文件和本地 HTTP 边界，绝不读取真实接入凭据或向外请求。
+import tempfile as _tempfile
+_tmp = _tempfile.mkdtemp(prefix="vls-provider-")
+ai.AI_CONFIG_FILE = _os.path.join(_tmp, "ai_config.json")
+_offline = {"enabled": True, "default_provider": "glm", "api_key": "qa-glm",
+            "ds_api_key": "qa-ds"}
+ai.save_config(_offline)
 
 def check(name, cond, extra=""):
     line = ("PASS " if cond else "FAIL ") + name + (("  " + str(extra)) if not cond else "")
@@ -44,17 +50,18 @@ def check(name, cond, extra=""):
 print("--- 1. provider 清单 ---")
 provs = ai.list_providers()
 ids = [p["id"] for p in provs]
-check("后端清单保持 GLM、DS、Claude、GPT 及七项待开通候选", ids[:4] == ["glm", "deepseek", "claude", "gpt"] and len(ids) in (2, 4, 11), ids)
+check("无渠道 Key 时仅免费与直连启用，付费/待开通候选全部禁用",
+      [p["id"] for p in provs if p["available"]] == ["glm", "deepseek"]
+      and len(provs) == 9
+      and not any(ai.load_config().get(k) for k in ("claude_api_key", "relay_api_key", "ai_api_key")),
+      ids)
 glm = [p for p in provs if p["id"] == "glm"][0]
 ds = [p for p in provs if p["id"] == "deepseek"][0]
-_ai = te.needs_ai()
-if _ai:
-    check("GLM 可用（有 key）", glm["available"] is True, glm)
-else:
-    te.skip("GLM 可用（有 key）", "无 API Key")
+_ai = True
+check("GLM 可用（有 key）", glm["available"] is True, glm)
 # DeepSeek 的 key 由站长自己填，没填时 available=False 是对的，
 # 这里只断言「有 key 就为 True」这一条逻辑关系，不断言环境。
-_ds_key = bool((ai.load_config().get("ds_api_key") or "").strip())
+_ds_key = True
 check("deepseek 可用性与 key 一致",
       ds.get("available") is _ds_key, (ds.get("available"), _ds_key))
 check("deepseek 标为付费档", ds.get("paid") is True, ds.get("paid"))
@@ -96,6 +103,29 @@ for k in ("default_provider", "ds_base_url", "ds_model", "ds_api_key", "ds_timeo
     check("save_config 白名单含 %s" % k, k in src)
 
 print("\n--- 4. 真实调用：GLM ---")
+import http.server
+import threading
+class _Offline(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/broken":
+            self.send_error(503)
+            return
+        model = "qa-glm" if self.path == "/glm" else "qa-ds"
+        raw = json.dumps({"model": model, "choices": [{"message": {"content": "收到"}}]}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Offline)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+_url = "http://127.0.0.1:%d" % _srv.server_port
+cfg = dict(ai.DEFAULT_CONFIG, **_offline)
+cfg.update(base_url=_url + "/glm", ds_base_url=_url + "/ds", ds_timeout=1, timeout=1)
+ai.save_config(cfg)
 ok, text, meta = ai.ask_msgs(
     [{"role": "user", "content": "回答两个字：收到"}],
     max_tokens=20, provider="glm")
@@ -110,45 +140,33 @@ if ok:
         te.skip("meta 标记 glm", "无 API Key")
     print("   回答:", text[:40])
 
-print("\n--- 5. 真实调用：DeepSeek ---")
+print("\n--- 5. 离线调用：DeepSeek（Mock 服务）---")
 ok2, text2, meta2 = ai.ask_msgs(
     [{"role": "user", "content": "回答两个字：收到"}],
     max_tokens=80, provider="deepseek")
-if _ds_key:
-    check("DeepSeek 能调用", ok2, text2)
-    if ok2:
-        check("meta 标记 deepseek", (meta2 or {}).get("provider") == "deepseek", meta2)
-        print("   回答:", text2[:40].replace("\n", " "))
-elif _ai:
-    # 没填 DeepSeek key 时，应当降级到免费的 GLM，而不是直接失败
-    check("无 DeepSeek key 时降级到 GLM", ok2, text2)
-    if ok2:
-        check("降级后标记为 glm", (meta2 or {}).get("provider") == "glm", meta2)
-        print("   回答（降级）:", text2[:40].replace("\n", " "))
-else:
-    te.skip("DeepSeek 能调用", "两个 key 都没配")
+check("DeepSeek 能调用", ok2, text2)
+if ok2:
+    check("meta 标记 deepseek", (meta2 or {}).get("provider") == "deepseek", meta2)
 
 print("\n--- 6. 降级逻辑 ---")
 # 把 DeepSeek 地址改错，看是否降级到免费的 GLM
-c2 = dict(cfg)
-c2["ds_base_url"] = "http://127.0.0.1:1/chat/completions"   # 肯定连不上
+c2 = dict(ai.load_config())
+c2["ds_base_url"] = _url + "/broken"
 c2["ds_api_key"] = "dummy-key-for-fallback-test"
-orig_load = ai.load_config
-ai.load_config = lambda: c2
+ai.save_config(c2)
+ai.load_config.__globals__["time"].sleep = lambda seconds: None
 try:
     ok3, text3, meta3 = ai.ask_msgs(
         [{"role": "user", "content": "回答两个字：收到"}],
         max_tokens=20, provider="deepseek")
-    if _ai:
-        check("DeepSeek 挂了能降级到 GLM", ok3, text3)
-    else:
-        te.skip("DeepSeek 挂了能降级到 GLM", "无 GLM key")
+    check("DeepSeek 挂了能降级到 GLM", ok3, text3)
     if ok3:
         check("meta 记录降级来源",
               (meta3 or {}).get("fallback_from") == "deepseek", meta3)
         check("降级后用的是 glm", (meta3 or {}).get("provider") == "glm", meta3)
 finally:
-    ai.load_config = orig_load
+    _srv.shutdown()
+    _srv.server_close()
 
 print()
 print(cl.ok("FAILED: 0") if not RES else cl.err("FAILED: %d" % len(RES)))

@@ -21,7 +21,7 @@
 // 改动图标等 /assets/ 下的文件时，必须把这个版本号 +1：
 // 下面 isStatic() 对 /assets/ 走 cache-first，永远不发网络请求，
 // 光改文件名或加 ?v= 都刷不掉已装好的浏览器，只有换版本号才会清缓存。
-const VERSION = 'anstudy-v25';
+const VERSION = 'anstudy-v27';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 
@@ -118,7 +118,13 @@ function isStatic(url) {
   // vendor 和 assets 里的东西内容不变，适合 cache-first
   if (url.pathname.startsWith('/vendor/')) return true;
   if (url.pathname.startsWith('/assets/')) return true;
-  return /\.(png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|css|js)$/i.test(url.pathname);
+  return /\.(png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf)$/i.test(url.pathname);
+}
+
+// 程序 CSS/JS 也走 network-first；安装旧版后直接加载 style.css，
+// 如果保留 cache-first，VERSION 升级但浏览器仍会执行上一版布局和脚本。
+function isAsset(url) {
+  return isStatic(url) || /\.(css|js)$/i.test(url.pathname);
 }
 
 // network-first：先要最新的，失败再用缓存
@@ -128,7 +134,7 @@ async function networkFirst(request, cacheName) {
     const resp = await fetch(request);
     if (resp && resp.ok) {
       // 复制一份再放缓存 —— 响应流只能读一次
-      cache.put(request, resp.clone());
+      await cache.put(request, resp.clone());
     }
     return resp;
   } catch (e) {
@@ -186,9 +192,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 静态资源：cache-first
-  if (isStatic(url)) {
+  if (isAsset(url)) {
     event.respondWith(
-      cacheFirst(req, STATIC_CACHE).catch(() => {
+      networkFirst(req, STATIC_CACHE).catch(() => {
         // 静态资源拿不到就返回空响应，不弹错误
         return new Response('', { status: 504 });
       })

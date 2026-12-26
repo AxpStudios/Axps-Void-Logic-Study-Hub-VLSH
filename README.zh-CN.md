@@ -78,9 +78,9 @@ copy ai_config.example.json ..\ai_config.json
 | `default_provider` | `glm`（免费）或 `deepseek`（需赞助）；赞助超过 ¥50 的可用高级引擎在用户 AI 引擎设置内选择 |
 | `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`，原生支持图片输入） |
-| `ai_api_key` / `ai_timeout` | 高级赞助模型共用的 Token8341 渠道 Key（后台「AI 设置」保存，只回显脱敏形态） |
-| 额外高级赞助模型（待 8341 Key 开通） | `kimi-k3`、`kimi-k2.5`、`glm-5.3`、`glm-4.7-flash`、`qwen3.8-max`、`minimax-m3`、`doubao-seed-2.1-pro`。当前渠道对它们返回 `model_not_found`，页面仅展示为「待供应商开通」，不可选择或调用；现有可用模型为 Claude / GPT。 |
-| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | 固定模型 `claude-opus-5-5`、`gpt-6-astra` 与接口 `https://www.token8341.com/v1/chat/completions`；若使用新引擎请同时配置《智谱 GLM》用于失败回退 |
+| `claude_api_key` / `relay_api_key` / `ai_timeout` | Claude 与 GPT/其他候选各自的 LMU Key（后台分别保存，只显示脱敏值及末四位）；不再把旧通用 Key 当 LMU Key |
+| 待单独开通并实测的候选 | `kimi-k3`、`kimi-k2.5`、`glm-5.3`、`glm-4.7-flash`、`qwen3.8-max`、`minimax-m3`、`doubao-seed-2.1-pro`。管理员可以在后台测试对应通道；未确认开通前仍显示待启用，不可选或调用，测试不会借用 GLM 的回答。 |
+| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | LMU 默认 Claude `claude-opus-5-5` 走原生 `/v1/messages`（`x-api-key` + `anthropic-version: 2023-06-01`），GPT `gpt-6.3-astra` 走 OpenAI 兼容 `/v1/chat/completions`；GLM、DeepSeek 分别保存自己的端点。旧默认地址会迁移，不把付费 Key 发往其他域名；高级线路失败后仅在显式切回 GLM 时回退免费档。 |
 | `vision_provider` / `glm_vision_model` | 图片视觉路由：`deepseek`（默认，DeepSeek 原生视觉）或 `glm`（配 `glm_vision_model`，如 `glm-4.6v-flash`） |
 | `max_chars` | 喂给 AI 的帖子正文上限 |
 
@@ -147,14 +147,17 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 写作润色 | 修正措辞，保留原意和语气 |
 | 论坛问答（RAG） | 用社区帖子回答问题，标注引用来源 |
 | 结对编程 | 在线编辑器：补全 / 审查 / 解释 三种模式 |
-| 引擎自选 | 用户可切换 GLM（免费）/ DeepSeek（赞助用户或站长）；其中一个挂了自动降级 |
+| 引擎自选 | GLM 免费；DeepSeek 任意累计赞助解锁，Claude/GPT 累计赞助超过 ¥50 解锁。用户在 AI 设置里选择，付费线路分别鉴权和记录用量；待开通候选标明状态 |
 | 联网搜索 | AI Pro+ 里的可勾选开关，模型自判要不要搜、回答带引用；赞助用户每天 10 次，不占 token 额度 |
 | 赞助 | 任意金额赞助一次 → 永久可用 DeepSeek（每天 30 轮 + 5,000 tokens）。用户提交「金额 + 微信交易单号」申请，站长核对后通过 |
+
 | 统一 AI 缓存 | `ai_cache` 带 TTL + 命中/未命中统计，后台 AI 面板显示缓存命中率；帖子内容变化自动失效 |
 | 作文 / 答案批改 | 提交一段文字（20 字以上），返回结构 / 论据 / 语言 / 改进版四段点评，按 `uid + 内容 hash` 缓存 |
 | 学习路线图 | 输入目标（如「30 天 Python 爬虫」），生成 4 周路线 + 每周任务 + 站内相关帖链接；可打勾进度，存 `study_roadmaps` |
 | 帖子自动标签 + 知识点 | 发帖后本地关键词匹配现有标签，匹配不到再调 GLM 输出 `{tags, concepts}`；`concepts` 存 `post_concepts`，按内容指纹只生成一次 |
 | 代码沙盒报错解释 | 运行 html/js 时捕获 `window.onerror` / `console.error`，把错误栈 + 代码块交给 GLM，返回原因 + 修复建议 + 改好的代码，按用户 + 代码 hash + 错误文本缓存（24h） |
+
+AI 管理后台可对 Claude/GPT 做独立连通性测试（仅管理员；不输出或复制密钥）。LMU 使用 `https://api.lmuai.ai/v1`，CLI 若要求 Anthropic 地址应使用 `https://api.lmuai.ai`，不要重复填 `/messages` 或把 OpenAI `/v1` 当 Anthropic 地址。
 
 ### 个人数据、社区与自动化（新增）
 
@@ -166,7 +169,8 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 版本历史与 Diff | 发帖/编辑追加 `post_revisions`，详情页逐行 unified diff，可恢复旧版本且保留当前快照 |
 | 学习专栏 | 创建公开或私有合集、帖子排序、整本 Markdown 导出；私密合集仅作者可见 |
 | 个人主页、关注与动态 | 公开时间线、代表作、徽章和公开专栏；`follows` 关注作者并在个人中心查看关注动态 |
-| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v25`，联网后可恢复提交；不上传未提交草稿 |
+| 顶栏 | 页首宽通栏，滚离后在上方居中收为胶囊，回到页首恢复；窗口宽度与圆角平滑过渡，页面直接滚动，无分步动画。 |
+| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v27`，联网后可恢复提交；不上传未提交草稿 |
 | Personal API Token | `/api/tokens` 只显示一次 `vls_` Token，DB 存 SHA-256 摘要；`read` 只能 GET，`write` 可发帖，支持撤销及最后使用时间 |
 | Python 静态判题 | `/api/code/ast-check` 仅 AST 检查，不执行用户代码；拒绝导入、危险调用/属性，现有 HTML/JS 沙盒保持原样 |
 | 在线自动备份与恢复 | 后台「数据备份」支持立即备份、下载、按天定时（默认每天 03:00，可改时间、启用/关闭、保留份数），并可在确认后从 ZIP 恢复；恢复前自动生成当前安全快照。`backup.py` 用 SQLite `backup()` 保证 WAL 一致性快照，一同打包 `forum.db`、`users.json`、`admins.json`、`oauth.json` 到 `../backup/VLSH-日期.zip`，默认滚动保留 14 份 |

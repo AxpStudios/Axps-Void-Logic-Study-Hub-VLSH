@@ -15,6 +15,7 @@ import os
 import random
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,11 +46,14 @@ DEFAULT_CONFIG = {
     "ds_api_key": "",
     "ds_timeout": 60,
     "ai_api_key": "",
+    "claude_api_key": "",
+    "relay_api_key": "",
+    "relay_base_url": "https://api.lmuai.ai/v1/models",
     "ai_timeout": 60,
-    "claude_base_url": "https://www.token8341.com/v1/chat/completions",
+    "claude_base_url": "https://api.lmuai.ai/v1/messages",
     "claude_model": "claude-opus-5-5",
-    "gpt_base_url": "https://www.token8341.com/v1/chat/completions",
-    "gpt_model": "gpt-6-astra",
+    "gpt_base_url": "https://api.lmuai.ai/v1/chat/completions",
+    "gpt_model": "gpt-6.3-astra",
     # 视觉输入：deepseek = 带图片时自动调用 deepseek-flash 原生多模态；空/glm = 文本模型，不发送图片块
     "vision_provider": "deepseek",
     # GLM 侧的视觉模型（用户明确选择 GLM 视觉时可配置，如 glm-4.6v-flash）；空 = 不启用视觉
@@ -70,18 +74,37 @@ _rate = {}          # uid -> [timestamp, ...]
 
 
 
-# 已向 8341 申请但当前 Key 的 /v1/models 未返回、请求也返回 model_not_found 的模型。
-# 保留为明确禁用的显式候选项，不能把它们误标「可用」或伪装为其他模型。
+# 可选的高级赞助候选；需在 LMU 针对该模型实测开通后再启用。
+# 默认显示待启用，不能按旧供应商的结论标成可用或伪装为其他模型。
 RELAY_PENDING_MODELS = ("kimi-k3", "kimi-k2.5", "glm-5.3", "glm-4.7-flash",
                          "qwen3.8-max", "minimax-m3", "doubao-seed-2.1-pro")
-RELAY_ALLOWED_MODELS = ("claude-opus-5-5", "gpt-6-astra", "gpt-5.5",
+LMU_BASE_URL = "https://api.lmuai.ai/v1/chat/completions"
+LMU_API_ORIGIN = "https://api.lmuai.ai/v1"
+LEGACY_RELAY_BASE_URL = "https://www.token8341.com/v1/chat/completions"
+RELAY_ALLOWED_MODELS = ("claude-opus-5-5", "gpt-6.3-astra", "gpt-6-astra", "gpt-5.5",
                         "claude-opus-5-5-cc", "gpt-oss-120b")
 # 旧默认在本次 Key 的渠道中返回 model_not_found，迁移到已实际验证的别名。
 # 仅迁移这两个旧默认；其它显式配置原样保留。
 RELAY_MODEL_MIGRATIONS = {
     "claude_model": {"claude-opus-5-5-cc": "claude-opus-5-5"},
-    "gpt_model": {"gpt-oss-120b": "gpt-6-astra"},
+    "gpt_model": {"gpt-oss-120b": "gpt-6.3-astra"},
 }
+
+
+def relay_error_reason(exc):
+    """仅用于管理员诊断，不回显 Key、请求体或任意上游文本。"""
+    try:
+        data = json.loads(exc.read(4096).decode("utf-8"))
+    except Exception:
+        data = {}
+    code = data.get("code") if isinstance(data, dict) else ""
+    code = code if isinstance(code, str) else ""
+    if code == "INVALID_API_KEY" or exc.code in (401, 403):
+        return "LMU 鉴权失败，请检查付费通道 API Key 和权限分组"
+    if code == "model_not_found" or exc.code == 404:
+        return "LMU 未提供所请求的模型，请核对模型名称"
+    return "模型上游请求失败（HTTP %s%s）" % (
+        exc.code, "：" + code[:64] if code else "")
 
 
 def _migrate_relay_models(cfg):
@@ -89,7 +112,36 @@ def _migrate_relay_models(cfg):
         old = cfg.get(k)
         if isinstance(old, str) and old.strip().lower() in aliases:
             cfg[k] = aliases[old.strip().lower()]
+    # 仅迁移旧渠道和裸接口；不返回或清理鉴权材料。
+    hosts = (LEGACY_RELAY_BASE_URL, LEGACY_RELAY_BASE_URL.removesuffix("/chat/completions"),
+             "https://api.lmuai.ai", "https://api.lmuai.ai/v1/responses",
+             LMU_BASE_URL, LMU_API_ORIGIN, *sorted({DEFAULT_CONFIG[k] for k in ("claude_base_url", "gpt_base_url", "relay_base_url")}))
+    for k in ("claude_base_url", "gpt_base_url"):
+        url = str(cfg.get(k) or "").strip()
+        old = url.rstrip("/") in hosts
+        if k == "claude_base_url" and (not url or old):
+            cfg[k] = DEFAULT_CONFIG[k]
+        elif k == "gpt_base_url" and (not url or old):
+            cfg[k] = DEFAULT_CONFIG[k]
+    relay_url = str(cfg.get("relay_base_url") or "").strip()
+    if relay_url.rstrip("/") in hosts:
+        cfg["relay_base_url"] = DEFAULT_CONFIG["relay_base_url"]
+    settings = dict(cfg)
+    cfg.clear()
+    cfg.update(settings)
     return cfg
+
+
+def _is_lmu_protocol_url(url, provider):
+    """许可生产 LMU 协议端点；不把 Key 发送到别的域名。"""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except (TypeError, ValueError, AttributeError):
+        return False
+    path = "/v1/messages" if provider == "claude" else "/v1/chat/completions"
+    return (parts.scheme == "https" and parts.hostname == "api.lmuai.ai"
+            and parts.port is None and parts.username is None and parts.password is None
+            and parts.path == path and not parts.query and not parts.fragment)
 
 
 def load_config():
@@ -105,6 +157,9 @@ def load_config():
     return _migrate_relay_models(cfg)
 
 
+_file_defaults = load_config
+
+
 def save_config(cfg):
     """只落盘配置里允许出现的键；旧渠道别名仅迁移旧默认。"""
     cfg = _migrate_relay_models(dict(cfg))
@@ -112,7 +167,8 @@ def save_config(cfg):
             "timeout", "ds_base_url", "ds_model", "ds_api_key", "ds_timeout",
             "max_chars", "vision_provider", "glm_vision_model",
             "ai_api_key", "ai_timeout", "claude_base_url", "claude_model",
-            "gpt_base_url", "gpt_model", "extra_premium_enabled")
+            "gpt_base_url", "gpt_model", "extra_premium_enabled",
+            "relay_api_key", "relay_base_url", "claude_api_key")
     out = {k: cfg[k] for k in keys if k in cfg}
     parent = os.path.dirname(AI_CONFIG_FILE)
     if parent:
@@ -127,7 +183,7 @@ def is_configured(provider=None):
     """
     当前能不能用 AI。
 
-    glm 需要智谱 key，deepseek 需要 DeepSeek key，各查各的。
+    GLM、直连 DeepSeek、LMU Claude 与 GPT 各查自己的配置；未开通候选始终禁用。
     """
     cfg = load_config()
     if not cfg.get("enabled"):
@@ -137,12 +193,15 @@ def is_configured(provider=None):
         return False
     if provider == "deepseek":
         return bool((cfg.get("ds_api_key") or "").strip())
-    if provider in ("claude", "gpt", "glm_vision"):
-        if provider == "glm_vision":
-            return bool((cfg.get("api_key") or "").strip()
-                        and (cfg.get("glm_vision_model") or "").strip())
+    if provider == "glm_vision":
         return bool((cfg.get("api_key") or "").strip()
-                    and (cfg.get("ai_api_key") or "").strip())
+                    and (cfg.get("glm_vision_model") or "").strip())
+    if provider == "glm":
+        return bool((cfg.get("api_key") or "").strip())
+    if provider in ("claude", "gpt"):
+        key = "claude_api_key" if provider == "claude" else "relay_api_key"
+        return bool(str(cfg.get(key) or "").strip()
+                    and _is_lmu_protocol_url(str(cfg.get(provider + "_base_url") or "").strip(), provider))
     return bool((cfg.get("api_key") or "").strip())
 
 
@@ -160,7 +219,8 @@ def list_providers():
     cfg = load_config()
     glm_key = (cfg.get("api_key") or "").strip()
     ds_key = (cfg.get("ds_api_key") or "").strip()
-    ai_key = (cfg.get("ai_api_key") or "").strip()
+    has_route = any((cfg.get(k) or "").strip() for k in
+                    ("relay_api_key", "claude_api_key", "ai_api_key"))
 
     out = [
         {
@@ -185,10 +245,11 @@ def list_providers():
             "min_sponsor": 0,
         },
     ]
-    # Claude / GPT 共用聚合通道密钥，只读展示已配置或未配置状态。
-    if glm_key or ds_key or ai_key:
+    # 灵眸分组模型可能不同：Claude/GPT 各查可用性，其他模型在实测开通前显式禁用。
+    if has_route:
         for pid, name in (("claude", "Claude 云端"), ("gpt", "GPT 云端")):
-            ready = bool(ai_key)
+            ready = bool(_is_lmu_protocol_url(str(cfg.get(pid + "_base_url") or "").strip(), pid)
+                         and str(cfg.get("claude_api_key" if pid == "claude" else "relay_api_key") or "").strip())
             out.append({
                 "id": pid, "name": name,
                 "desc": "%s，累计赞助超过 ¥50 解锁（站长/管理员例外）" % (
@@ -200,12 +261,18 @@ def list_providers():
                 "min_sponsor": 50, "strict_min": True,
             })
         for mid in RELAY_PENDING_MODELS:
+            ready = bool(str(cfg.get("relay_api_key") or "").strip()
+                         and str(cfg.get("relay_base_url") or "").strip())
             out.append({
-                "id": mid, "name": mid + "（待 8341 开通）",
-                "desc": "高级赞助档；当前 8341 返回 model_not_found，暂不可选",
-                "available": False, "reason": "pending", "model": mid,
+                "id": mid, "name": mid + ("（LMU 待实测）" if ready else "（LMU 未启用）"),
+                "desc": "高级赞助档；需在 LMU 完成本渠道实测开通后启用", "available": False, "reason": "pending", "model": mid,
                 "paid": True, "min_sponsor": 50, "strict_min": True,
             })
+    else:
+        for mid in RELAY_PENDING_MODELS:
+            out.append({"id": mid, "name": mid + "（LMU 未启用）", "desc": "高级赞助档；等待 LMU 开通并验证",
+                        "available": False, "reason": "pending", "model": mid,
+                        "paid": True, "min_sponsor": 50, "strict_min": True})
     return out
 
 
@@ -217,21 +284,138 @@ def paid_provider_config(cfg, provider):
     if pid not in PAID_PROVIDERS:
         return None
     if pid in RELAY_PENDING_MODELS:
-        return {"url": cfg.get("claude_base_url") or DEFAULT_CONFIG["claude_base_url"],
-                "model": pid, "key": (cfg.get("ai_api_key") or "").strip(),
+        return {"url": cfg.get("relay_base_url") or "",
+                "model": pid, "key": (cfg.get("relay_api_key") or "").strip(),
                 "timeout": int(cfg.get("ai_timeout") or 60), "label": pid}
     return {
-        "url": (cfg.get(pid + "_base_url")
-                or DEFAULT_CONFIG[pid + "_base_url"]),
-        "model": (cfg.get(pid + "_model")
-                  or DEFAULT_CONFIG[pid + "_model"]),
-        "key": (cfg.get("ds_api_key") if pid == "deepseek"
-                else cfg.get("ai_api_key") or "").strip(),
+        "url": (cfg.get("ds_base_url") or DEFAULT_CONFIG["ds_base_url"]) if pid == "deepseek" else
+               (cfg.get(pid + "_base_url") or DEFAULT_CONFIG[pid + "_base_url"]),
+        "model": (cfg.get("ds_model") or DEFAULT_CONFIG["ds_model"]) if pid == "deepseek" else
+                 (cfg.get(pid + "_model") or DEFAULT_CONFIG[pid + "_model"]),
+        "key": (cfg.get("ds_api_key") if pid == "deepseek" else
+                 (cfg.get("relay_api_key") or "") if pid == "gpt" else
+                 (cfg.get("claude_api_key") or "")),
         "timeout": int(cfg.get(pid + "_timeout" if pid == "deepseek"
                                else "ai_timeout") or 60),
         "label": "DeepSeek" if pid == "deepseek"
                  else ("Claude" if pid == "claude" else ("GPT" if pid == "gpt" else pid)),
     }
+
+
+def _post_anthropic(url, payload, key, timeout, event_handler=None):
+    """LMU 原生 Messages：同一把通道 Key，不把 Claude 当 OpenAI Chat 中转。"""
+    req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST")
+    for name, value in (("Content-Type", "application/json"), ("x-api-key", key), ("Authorization", "Bearer " + key),
+                        ("anthropic-version", "2023-06-01"),
+                        ("Accept", "text/event-stream" if payload.get("stream") else "application/json")):
+        req.add_header(name, value)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if payload.get("stream"):
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("data:"):
+                    line = line[5:].strip()
+                if line == "[DONE]":
+                    break
+                try:
+                    data = json.loads(line)
+                except ValueError:
+                    continue
+                if event_handler:
+                    event_handler(data)
+        else:
+            data = json.loads(resp.read().decode("utf-8"))
+    return data
+
+
+def _anthropic_result(data):
+    if not isinstance(data, dict) or data.get("type") != "message":
+        raise ValueError("未返回 Messages 响应")
+    return _anthropic_text(data)
+
+
+def _anthropic_payload(pc, messages, max_tokens, temperature, stream=False):
+    system = [m["content"] for m in messages if m.get("role") == "system"]
+    turns = []
+    for m in messages:
+        if m.get("role") == "system":
+            continue
+        text = m.get("content") or ""
+        if not isinstance(text, str):
+            continue  # 未声明视觉时不能把 OpenAI image_url 直接发给 Anthropic。
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += "\n" + text
+        else:
+            turns.append({"role": role, "content": text})
+    if not turns:
+        turns = [{"role": "user", "content": "请回复 OK"}]
+    payload = {"model": pc["model"], "max_tokens": max(256, int(max_tokens)),
+               "messages": turns, "stream": bool(stream)}
+    if system:
+        payload["system"] = "\n\n".join(system)
+    elif temperature:
+        payload["temperature"] = temperature
+    return payload
+
+
+def _anthropic_text(data):
+    if data.get("stop_reason") == "refusal":
+        raise ValueError("模型拒绝该请求")
+    return "".join(b.get("text", "") for b in data.get("content") or [] if b.get("type") == "text")
+
+
+def _anthropic_usage(data):
+    usage = data.get("usage") or {}
+    # Anthropic 的缓存 input token 不在 input_tokens 中，不能因此少记额度。
+    cached = sum(usage.get(k, 0) or 0 for k in
+                 ("cache_read_input_tokens", "cache_creation_input_tokens"))
+    return {"prompt_tokens": (usage.get("input_tokens", 0) or 0) + cached,
+            "completion_tokens": usage.get("output_tokens", 0) or 0}
+
+
+def _stream_anthropic(pc, messages, max_tokens, temperature, usage_out=None):
+    if usage_out is None:
+        usage_out = {}
+    def on_event(obj):
+        kind = obj.get("type")
+        if kind == "content_block_delta":
+            piece = (obj.get("delta") or {}).get("text")
+            return [("text", piece)] if piece else []
+        elif kind == "message_start":
+            u = _anthropic_usage((obj.get("message") or {}))
+            usage_out.update(u)
+        elif kind == "message_delta":
+            u = obj.get("usage") or {}
+            if "output_tokens" in u:
+                usage_out["completion_tokens"] = u["output_tokens"] or 0
+        elif kind == "error":
+            raise ValueError("Claude SSE 返回错误")
+        return []
+    # 边读边交给调用方，不能等整个响应返回才输出。
+    req = urllib.request.Request(pc["url"], data=json.dumps(_anthropic_payload(
+        pc, messages, max_tokens, temperature, True), ensure_ascii=False).encode("utf-8"), method="POST")
+    for name, value in (("Content-Type", "application/json"), ("x-api-key", pc["key"]), ("Authorization", "Bearer " + pc["key"]),
+                        ("anthropic-version", "2023-06-01"), ("Accept", "text/event-stream")):
+        req.add_header(name, value)
+    try:
+        with urllib.request.urlopen(req, timeout=pc["timeout"]) as resp:
+            for raw in resp:
+                if not isinstance(raw, (bytes, bytearray)):
+                    continue  # SSE 只读字节；忽略非规范事件行，避免误判成计费成功。
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("data:"):
+                    line = line[5:].strip()
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                for event in on_event(obj):
+                    yield event
+    except urllib.error.HTTPError as exc:
+        yield ("error", relay_error_reason(exc))
+    except Exception as exc:
+        yield ("error", "读取流失败：" + (str(exc)[:80] if isinstance(exc, ValueError) else type(exc).__name__))
 
 
 def mask_key(key):
@@ -449,6 +633,37 @@ def _ask_paid(cfg, provider, messages, key, retries, max_tokens, temperature,
     pc = paid_provider_config(cfg, provider)
     if not pc:
         return False, "未知的 AI 后端", None
+    if provider != "deepseek":
+        key = pc["key"]
+    if provider in ("claude", "gpt") and not _is_lmu_protocol_url(pc["url"], provider):
+        return False, "仅支持 LMU 的对应协议地址", None
+    if provider in RELAY_PENDING_MODELS or not pc["url"] or not key:
+        return False, "LMU 渠道未开通该模型，或缺少受支持接口/独立 Key", None
+    if messages_have_image(messages) and provider not in ("deepseek", "glm"):
+        return False, "%s 暂未配置视觉输入，请文字描述图片或切换带视觉的引擎" % pc["label"], None
+    if provider == "claude":
+        for attempt in range(max(0, int(retries)) + 1):
+            try:
+                started = time.time()
+                data = _post_anthropic(pc["url"], _anthropic_payload(pc, messages, max_tokens, temperature), key, pc["timeout"])
+                text = _clean_reply(_anthropic_result(data))
+                if not text:
+                    return False, "模型返回了空内容", None
+                return True, text, {"model": data.get("model") or pc["model"], "provider": provider,
+                                    "usage": _anthropic_usage(data), "ms": int((time.time() - started) * 1000)}
+            except urllib.error.HTTPError as exc:
+                if exc.code == 402:
+                    return False, "AI 服务额度不足，请联系站长", None
+                if exc.code == 429:
+                    return False, "AI 服务繁忙，请稍等十几秒再试", None
+                if exc.code in (401, 403, 404) or 400 <= exc.code < 500:
+                    return False, relay_error_reason(exc), None
+                last_err = "服务端错误（HTTP %d）" % exc.code
+            except Exception as exc:
+                last_err = "Claude 响应失败：" + (str(exc)[:100] if isinstance(exc, ValueError) else type(exc).__name__)
+            if attempt < retries:
+                time.sleep(1.0)
+        return False, last_err or "调用失败", None
     last_err = None
     for attempt in range(max(0, int(retries)) + 1):
         payload = {"model": pc["model"], "messages": messages,
@@ -482,18 +697,14 @@ def _ask_paid(cfg, provider, messages, key, retries, max_tokens, temperature,
                 return False, "AI 服务额度不足，请联系站长", None
             if e.code == 429:
                 return False, "AI 服务繁忙，请稍等十几秒再试", None
-            detail = ""
-            try:
-                detail = e.read().decode("utf-8", "replace")[:160]
-            except Exception:
-                pass
             if 400 <= e.code < 500:
-                return False, "模型 %s 不可用（HTTP %d）%s" % (pc["model"], e.code, detail), None
+                return False, (relay_error_reason(e) if provider == "gpt" else
+                               "DeepSeek 模型 %s 不可用（HTTP %d）" % (pc["model"], e.code)), None
             last_err = "服务端错误（HTTP %d）" % e.code
             if attempt < retries:
                 time.sleep(1.0)
         except Exception as e:
-            last_err = "网络请求失败：%s" % str(e)[:100]
+            last_err = "网络请求失败：" + (type(e).__name__ if provider == "gpt" else str(e)[:100])
             if attempt < retries:
                 time.sleep(1.0)
     return False, last_err or "调用失败", None
@@ -608,13 +819,17 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
     want = (provider or cfg.get("default_provider") or "glm").strip().lower()
     if want in PAID_PROVIDERS and want != "deepseek":
         pc = paid_provider_config(cfg, want)
-        glm_key = (api_key or cfg.get("api_key") or "").strip()
-        if not pc["key"] or not glm_key:
-            return False, "站长还没有配置 %s / GLM 渠道的 Key" % pc["label"], None
+        if not pc["key"] or not pc["url"]:
+            return False, "LMU 渠道未配置 %s 的 Key 或受支持接口" % pc["label"], None
+        if want in RELAY_PENDING_MODELS:
+            return False, "LMU 渠道的 %s 尚未启用，需先实测开通" % want, None
         ok, text, meta = _ask_paid(cfg, want, messages, pc["key"], retries,
                                    max_tokens, temperature)
         if ok:
             return True, text, meta
+        glm_key = (api_key or cfg.get("api_key") or "").strip()
+        if not glm_key:
+            return False, text, meta
         if messages_have_image(messages):
             gm = (cfg.get("glm_vision_model") or "").strip()
             if gm:
@@ -821,8 +1036,8 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
     if want in PAID_PROVIDERS and want != "deepseek":
         pc = paid_provider_config(cfg, want)
         glm_key = (cfg.get("api_key") or "").strip()
-        if not pc["key"] or not glm_key:
-            yield ("error", "站长还没有配置 %s / GLM 渠道的 Key" % pc["label"])
+        if not pc["key"] or not pc["url"]:
+            yield ("error", "LMU 渠道未配置 %s 的 Key 或受支持接口" % pc["label"])
             return
         if messages_have_image(messages):
             yield ("error", "%s 暂未配置视觉输入，请文字描述图片或切换带视觉的引擎" % pc["label"])
@@ -830,18 +1045,27 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
         got_text = False
         usage = {}
         err = ""
-        for kind, piece in _stream_openai(pc["url"], pc["model"], pc["key"],
-                messages, max_tokens, temperature, pc["timeout"], usage_out=usage):
+        pieces = (_stream_anthropic(pc, messages, max_tokens, temperature, usage_out=usage)
+                  if want == "claude" else _stream_openai(pc["url"], pc["model"], pc["key"],
+                messages, max_tokens, temperature, pc["timeout"],
+                reasoning_effort="none" if want == "deepseek" else None, usage_out=usage))
+        for kind, piece in pieces:
             if kind == "text":
                 got_text = True
                 yield (kind, piece)
             elif kind == "error":
                 err = piece
                 yield (kind, piece)
-        if got_text and not err:
-            yield ("done", {"provider": want, "fallback": False, "usage": usage})
+        if got_text and not err and bool(usage.get("completion_tokens", 0)):
+            yield ("done", {"provider": want, "fallback": False, "usage": usage, "model": pc["model"]})
             return
+        if got_text and not err:
+            err = "未收到模型用量信息，无法确认计费"
         # 新档失败不自动跨到另一个付费厂商；仅在明确开启 GLM 后回退免费档。
+        glm_key = (cfg.get("api_key") or "").strip()
+        if not glm_key:
+            yield ("error", "%s 不可用，免费后备模型未配置" % pc["label"])
+            return
         yield ("notice", "%s 不可用，已切到免费模型" % pc["label"])
         for kind, piece in _stream_glm(cfg, messages, glm_key, max_tokens, temperature):
             yield (kind, piece)

@@ -78,9 +78,9 @@ copy ai_config.example.json ..\ai_config.json
 | `default_provider` | `glm` (free) or `deepseek` (sponsors only); Claude/GPT are selected in each user’s engine settings |
 | `api_key` / `base_url` / `models` / `timeout` | Zhipu GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek (`deepseek-flash`, native image input supported) |
-| `ai_api_key` / `ai_timeout` | Shared Token8341 channel key for sponsored premium models (set in Admin → AI settings; masked in the UI) |
-| Additional premium models (pending provider access) | `kimi-k3`, `kimi-k2.5`, `glm-5.3`, `glm-4.7-flash`, `qwen3.8-max`, `minimax-m3`, `doubao-seed-2.1-pro`. The configured relay currently returns `model_not_found`, so the page labels them pending and they cannot be selected or invoked. Claude / GPT are available. |
-| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | `claude-opus-5-5` and `gpt-6-astra` via `https://www.token8341.com/v1/chat/completions`; configure GLM for fallback |
+| `claude_api_key` / `relay_api_key` / `ai_timeout` | Separate LMU keys for Claude and GPT/candidates (saved independently in Admin → AI settings, only masked hints returned). The former generic key is not treated as an LMU key. |
+| Premium candidates awaiting separate verification | `kimi-k3`, `kimi-k2.5`, `glm-5.3`, `glm-4.7-flash`, `qwen3.8-max`, `minimax-m3`, `doubao-seed-2.1-pro`. Admins can test the corresponding route; until verified, the UI labels it pending and disallows selection and invocation. The test does not substitute GLM output. |
+| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | LMU defaults: Claude `claude-opus-5-5` uses native `/v1/messages` (`x-api-key` + `anthropic-version: 2023-06-01`); GPT `gpt-6.3-astra` uses OpenAI-compatible `/v1/chat/completions`. GLM and DeepSeek keep separate endpoints. Legacy defaults migrate without sending premium keys to another domain. A failed premium route only falls back to GLM when the user explicitly selects the free route. |
 | `vision_provider` / `glm_vision_model` | Image vision route: `deepseek` (default, native DeepSeek vision) or `glm` with `glm_vision_model`, e.g. `glm-4.6v-flash` |
 | `max_chars` | Max characters of post body sent to the AI |
 
@@ -147,14 +147,17 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Writing polish | Fixes wording while preserving meaning and tone |
 | Forum Q&A (RAG) | Answers using the community's own posts, with citations |
 | Pair programming | In-page editor with complete / review / explain modes |
-| Engine choice | Per-user switch between GLM (free) and DeepSeek (sponsors / owner); auto-fallback when one is down |
+| Engine choice | GLM is free; any accumulated sponsorship unlocks DeepSeek, and more than ¥50 unlocks Claude/GPT. Users choose in AI settings; each premium route has independent credentials and usage. Pending candidates keep a visible status. |
 | Web search | Opt-in checkbox in AI Pro+ — the model decides whether to search and answers with citations; sponsors only, 10/day, not counted against the token quota |
 | Sponsorship | Any amount once → permanent DeepSeek access (30 chats + 5,000 tokens a day). Users submit a claim (amount + WeChat trade number); the owner verifies and approves |
+
 | Unified AI cache | `ai_cache` with TTL + hit/miss stats; the admin AI panel shows the cache hit rate; invalidated when a post changes |
 | Essay feedback | Submit a text (20+ chars), get structure / evidence / language / improved-version feedback; cached by `uid + content hash` |
 | Study roadmap | Give a goal (e.g. "30-day Python scraping"), get a 4-week roadmap with weekly tasks + related site posts; tick progress, stored in `study_roadmaps` |
 | Post auto-tags + concepts | After posting, local keyword match first, then GLM returns `{tags, concepts}`; concepts go to `post_concepts`, generated once per content fingerprint |
 | Code sandbox error explainer | Run html/js and capture `window.onerror` / `console.error`; send error stack + code to GLM, get cause + fix + corrected code, cached per user + code hash + error text (24h) |
+
+The AI admin panel can test Claude and GPT connectivity separately, without revealing or copying keys. LMU's OpenAI base is `https://api.lmuai.ai/v1`; a client that asks for an Anthropic origin should use `https://api.lmuai.ai`, not `/messages` or OpenAI's `/v1`.
 
 ### Personal data, community & automation (new)
 
@@ -166,7 +169,8 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Revision history & Diff | Append-only `post_revisions`, unified line diff on post detail, restore keeps a new revision |
 | Learning collections | Public/private collections with ordering and Markdown export |
 | Author pages, follow & feed | Public timeline/profile, badges, public collections, `follows` and following-only feed |
-| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v25`; nothing uploaded until submit |
+| Header | Full-width at the top, then a compact centered capsule once scrolling away; returns at the top. Width and corners animate smoothly while the page scrolls directly, with no step-by-step animation. |
+| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v27`; nothing uploaded until submit |
 | Personal API Tokens | `/api/tokens`, single-display `vls_` token, SHA-256 at rest, `read` (GET only) / `write` scopes, revoke and last-used time |
 | Static Python checker | `/api/code/ast-check` is AST-only and never executes submitted code; existing JS/HTML sandbox stays |
 | Online backup & restore | Admin **Data backup** supports immediate backup, download, a daily hour-minute schedule (default 03:00 local, enable/disable, retention) and confirmed restore from ZIP; a current safety snapshot is made before restore. `backup.py` uses SQLite backup API for WAL-safe snapshots with account/admin/oauth JSONs in `../backup/VLSH-date.zip`, keeping 14 copies |
