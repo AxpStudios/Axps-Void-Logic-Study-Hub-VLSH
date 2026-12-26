@@ -170,7 +170,7 @@ The AI admin panel can test Claude and GPT connectivity separately, without reve
 | Learning collections | Public/private collections with ordering and Markdown export |
 | Author pages, follow & feed | Public timeline/profile, badges, public collections, `follows` and following-only feed |
 | Header | Full-width at the top. Once scrolling past the opening area, a small translucent shortcut capsule fades and slides into the top center; it retracts on returning to the top or changing views. System reduced-motion settings apply. |
-| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v35`; nothing uploaded until submit |
+| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v36`; nothing uploaded until submit |
 | Personal API Tokens | `/api/tokens`, single-display `vls_` token, SHA-256 at rest, `read` (GET only) / `write` scopes, revoke and last-used time |
 | Static Python checker | `/api/code/ast-check` is AST-only and never executes submitted code; existing JS/HTML sandbox stays |
 | Online backup & restore | Admin **Data backup** supports immediate backup, download, a daily hour-minute schedule (default 03:00 local, enable/disable, retention) and confirmed restore from ZIP; a current safety snapshot is made before restore. `backup.py` uses SQLite backup API for WAL-safe snapshots with account/admin/oauth JSONs in `../backup/VLSH-date.zip`, keeping 14 copies |

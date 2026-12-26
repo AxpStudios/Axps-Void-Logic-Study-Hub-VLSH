@@ -5951,7 +5951,11 @@ body.ui-dark .chat-msg-file { background: rgba(124,92,255,.18); border-color: rg
 
 /* 顶栏：页首保持完整通栏，滚动后叠加轻量快捷胶囊。 */
 header.topbar .topbar-dock { position:fixed; z-index:45; left:50%; top:12px; display:none; align-items:center; gap:5px; box-sizing:border-box; height:46px; padding:0 8px; transform:translateX(-50%); border:1px solid rgba(160,174,202,.4); border-radius:999px; background:rgba(252,253,255,.97); box-shadow:0 1px 0 #fff inset, 0 6px 18px -8px rgba(32,46,85,.33); color:#24324b; }
-body.topbar-docked header.topbar .topbar-dock { display:flex; animation:topbarDockEnter .22s cubic-bezier(.22,.75,.24,1); } @keyframes topbarDockEnter {from {opacity:0; transform:translate(-50%,-6px) scale(.94);} to {opacity:1; transform:translate(-50%,0) scale(1);}}
+body.topbar-docked header.topbar .topbar-dock { display:flex; animation:topbarDockEnter .22s cubic-bezier(.22,.75,.24,1); }
+@keyframes topbarDockEnter {from {opacity:0; transform:translate(-50%,-6px) scale(.94);} to {opacity:1; transform:translate(-50%,0) scale(1);}}
+/* 紧凑态只留快捷胶囊。隐藏原通栏整块内容，不让图标和用户名从胶囊后透出。 */
+body.topbar-docked .topbar-surface { opacity:0; }
+body.topbar-docked header.topbar > :not(.topbar-dock) { visibility:hidden; pointer-events:none; opacity:0; }
 body.ui-dark header.topbar .topbar-dock {background:rgba(25,33,52,.97); color:#e7efff; border-color:rgba(151,167,207,.30);}
 
 .topbar-dock .dock-logo { width:29px; height:29px; flex:0 0 auto; border-radius:9px; display:grid; place-items:center; color:#fff; background:linear-gradient(145deg,#514296,#2a2654); font:700 20px/1 system-ui; text-decoration:none; }
