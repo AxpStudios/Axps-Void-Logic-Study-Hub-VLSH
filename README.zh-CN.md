@@ -79,8 +79,8 @@ copy ai_config.example.json ..\ai_config.json
 | `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`，原生支持图片输入） |
 | `claude_api_key` / `relay_api_key` / `ai_timeout` | Claude 与 GPT/其他候选各自的 LMU Key（后台分别保存，只显示脱敏值及末四位）；不再把旧通用 Key 当 LMU Key |
-| 已下架的旧候选（不再列出） | `kimi-k3`、`kimi-k2.5`、`glm-5.3`、`glm-4.7-flash`、`qwen3.8-max`、`minimax-m3`、`doubao-seed-2.1-pro`。AI Pro+ 仅展示下方四种模型。 |
-| 当前开放的四种模型 | 智谱 `glm-4.5-flash`（默认免费档）；DeepSeek `deepseek-flash`（V4.1-Flash，原生视觉）；LMU `claude-sonnet-5-6`（Anthropic 协议）；LMU `gpt-6.2-sol`（OpenAI 协议）。旧默认模型自动迁移，Key 保留；其他历史候选不再列出。智谱官方标记 4.5-Flash 已下线，仍保留指定模型名，不静默替换。 |
+| 其他历史候选（不再列出） | `kimi-k3`、`kimi-k2.5`、`glm-5.3`、`qwen3.8-max`、`minimax-m3`、`doubao-seed-2.1-pro`。AI Pro+ 仅展示下方四种模型。 |
+| 当前开放的四种模型 | 智谱 `glm-4.7-flash`（默认免费档）；DeepSeek `deepseek-flash`（V4.1-Flash，原生视觉）；LMU `claude-sonnet-5-6`（Anthropic 协议）；LMU `gpt-6.2-sol`（OpenAI 协议）。已下线的 `glm-4.5-flash` 默认自动迁移，Key 保留；其他历史候选不再列出。思考耗尽额度且无可见回答时，流式仅在输出结束后显式处理或报错，不把未完成思考当正文。 |
 | `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | LMU Claude `claude-sonnet-5-6` 走原生 `/v1/messages`（`x-api-key` + `anthropic-version: 2023-06-01`），不传该模型不支持的 `temperature`；GPT `gpt-6.2-sol` 走 OpenAI 兼容 `/v1/chat/completions`。两条付费线路各有独立 Key、支持文本聊天及流式回复。GLM、DeepSeek 分别保存自己的端点；旧默认地址迁移不把付费 Key 发往其他域名；高级线路失败后仅在配置并允许回退时使用免费档。 |
 | `vision_provider` / `glm_vision_model` | 图片视觉路由：`deepseek`（默认，DeepSeek 原生视觉）或 `glm`（配 `glm_vision_model`，如 `glm-4.6v-flash`） |
 | `max_chars` | 喂给 AI 的帖子正文上限 |
@@ -171,7 +171,7 @@ AI 管理后台可对 Claude/GPT 做独立连通性测试（仅管理员；不�
 | 学习专栏 | 创建公开或私有合集、帖子排序、整本 Markdown 导出；私密合集仅作者可见 |
 | 个人主页、关注与动态 | 公开时间线、代表作、徽章和公开专栏；`follows` 关注作者并在个人中心查看关注动态 |
 | 顶栏 | 页首保留宽通栏；滑过首屏区域后，顶部中央平滑浮现半透明快捷胶囊，回到页首或切换页面时撤回。快捷入口沿用原功能，并遵守系统减少动效设置。 |
-| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v38`，联网后可恢复提交；不上传未提交草稿 |
+| 离线草稿箱 | 发帖编辑器本地按账号暂存草稿，PWA 缓存版本 `anstudy-v39`，联网后可恢复提交；不上传未提交草稿 |
 | Personal API Token | `/api/tokens` 只显示一次 `vls_` Token，DB 存 SHA-256 摘要；`read` 只能 GET，`write` 可发帖，支持撤销及最后使用时间 |
 | Python 静态判题 | `/api/code/ast-check` 仅 AST 检查，不执行用户代码；拒绝导入、危险调用/属性，现有 HTML/JS 沙盒保持原样 |
 | 在线自动备份与恢复 | 后台「数据备份」支持立即备份、下载、按天定时（默认每天 03:00，可改时间、启用/关闭、保留份数），并可在确认后从 ZIP 恢复；恢复前自动生成当前安全快照。`backup.py` 用 SQLite `backup()` 保证 WAL 一致性快照，一同打包 `forum.db`、`users.json`、`admins.json`、`oauth.json` 到 `../backup/VLSH-日期.zip`，默认滚动保留 14 份 |

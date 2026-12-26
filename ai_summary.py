@@ -26,7 +26,7 @@ DEFAULT_CONFIG = {
     "enabled": True,
 
     # ---- 后端选择
-    # "glm"      = 智谱云端 GLM-4-Flash（免费，所有登录用户都能用）
+    # "glm"      = 智谱云端免费 Flash，所有登录用户都能用
     # "deepseek" = DeepSeek 云端 deepseek-flash（要钱，只有月租用户能用）
     # 注意：deepseek 以前指本机 Ollama，现在改成云端 API，与智谱并列。
     # 用户未显式选择引擎时可继续跟随这里的全局默认；显式选 Claude/GPT 才走新渠道。
@@ -34,8 +34,8 @@ DEFAULT_CONFIG = {
 
     # ---- 智谱云端（免费档）
     "base_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-    # 免费模型：GLM-4-Flash / GLM-4.7-Flash（默认列表只放当前可用的模型）
-    "models": ["glm-4.5-flash"],
+    # GLM-4.5-Flash 已下线；GLM-4.7-Flash 在智谱定价表中仍为免费文本模型。
+    "models": ["glm-4.7-flash"],
     "api_key": "",
     "timeout": 45,
 
@@ -107,7 +107,7 @@ def relay_error_reason(exc):
 
 
 def _migrate_relay_models(cfg):
-    if cfg.get("models") == ["glm-4-flash", "glm-4.7-flash"]:
+    if cfg.get("models") in (["glm-4-flash", "glm-4.7-flash"], ["glm-4.5-flash"]):
         cfg["models"] = list(DEFAULT_CONFIG["models"])
     for k, aliases in RELAY_MODEL_MIGRATIONS.items():
         old = cfg.get(k)
@@ -223,11 +223,11 @@ def list_providers():
         {
             "id": "glm",
             "name": MODEL_DISPLAY["glm"],
-            "desc": "智谱 GLM-4.5-Flash，免费，需要联网",
+            "desc": "智谱 GLM-4.7-Flash，免费，需要联网",
             "available": bool(glm_key),
             "reason": "" if glm_key else "nokey",
             "default": (cfg.get("default_provider") or "glm") == "glm",
-            "model": (cfg.get("models") or ["glm-4.5-flash"])[0],
+            "model": (cfg.get("models") or ["glm-4.7-flash"])[0],
             "paid": False,
         },
         {
@@ -258,7 +258,7 @@ def list_providers():
 
 
 PAID_PROVIDERS = ("deepseek", "claude", "gpt")
-MODEL_DISPLAY = {"glm":"GLM-4.5-Flash","deepseek":"DeepSeek V4.1-Flash","claude":"Claude Sonnet 5.6","gpt":"GPT-6.2 Sol"}
+MODEL_DISPLAY = {"glm":"GLM-4.7-Flash","deepseek":"DeepSeek V4.1-Flash","claude":"Claude Sonnet 5.6","gpt":"GPT-6.2 Sol"}
 
 def _provider_ready(cfg, pid):
     if pid in ("claude", "gpt"):
@@ -551,7 +551,7 @@ def ask(system_prompt, user_content, api_key=None, retries=1,
 
 def _ask_glm(cfg, messages, key, retries, max_tokens, temperature, models_override=None):
     """云端智谱 GLM。原逻辑保持不变。"""
-    models = models_override or cfg.get("models") or ["glm-4.5-flash"]
+    models = models_override or cfg.get("models") or ["glm-4.7-flash"]
     if isinstance(models, str):
         models = [models]
     timeout = int(cfg.get("timeout") or 45)
@@ -575,6 +575,10 @@ def _ask_glm(cfg, messages, key, retries, max_tokens, temperature, models_overri
                     break
                 msg = choices[0].get("message") or {}
                 text = _clean_reply(msg.get("content"))
+                if (not text and model == "glm-4.7-flash" and msg.get("reasoning_content")
+                        and choices[0].get("finish_reason") in ("stop", "length")):
+                    # Free reasoning models can exhaust the allowance before any final text.
+                    text = _clean_reply(msg["reasoning_content"])
                 if not text:
                     last_err = "模型返回了空内容"
                     break
@@ -957,7 +961,8 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
             if isinstance(usage, dict) and usage and usage_out is not None:
                 usage_out.clear()
                 usage_out.update({"prompt_tokens": usage.get("prompt_tokens") or usage.get("input_tokens") or 0,
-                                  "completion_tokens": usage.get("completion_tokens") or usage.get("output_tokens") or 0})
+                                  "completion_tokens": usage.get("completion_tokens") or usage.get("output_tokens") or 0,
+                                  "has_text": bool(usage_out.get("has_text"))})
             choices = obj.get("choices") or []
             if not choices:
                 continue
@@ -965,6 +970,16 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
             piece = delta.get("content")
             if piece:
                 yield ("text", piece)
+                if usage_out is not None:
+                    usage_out["has_text"] = True
+            if choices[0].get("finish_reason") and usage_out is not None:
+                usage_out["finish_reason"] = choices[0]["finish_reason"]
+            if (not piece and model == "glm-4.7-flash" and delta.get("reasoning_content")
+                    and choices[0].get("finish_reason") in ("stop", "length")
+                    and usage_out is not None and not usage_out.get("has_text")):
+                # Reasoning backends can finish with no visible answer when allowance is spent.
+                # Only report completed thinking, not a live "thinking…" turn.
+                yield ("text", _clean_reply(delta["reasoning_content"]))
     except Exception as e:
         yield ("error", "读取流失败：%s" % str(e)[:80])
     finally:
@@ -976,14 +991,20 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
 
 def _stream_glm(cfg, messages, key, max_tokens, temperature):
     """流式调智谱 GLM（免费档）。"""
-    models = cfg.get("models") or ["glm-4.5-flash"]
+    models = cfg.get("models") or ["glm-4.7-flash"]
     if isinstance(models, str):
         models = [models]
+    gl_usage = {}
     for piece in _stream_openai(
             cfg.get("base_url") or DEFAULT_CONFIG["base_url"],
             models[0], key, messages, max_tokens, temperature,
-            int(cfg.get("timeout") or 45)):
-        yield piece
+            int(cfg.get("timeout") or 45), usage_out=gl_usage):
+        if piece[0] == "text":
+            yield piece
+        elif gl_usage.get("finish_reason") == "length" and not gl_usage.get("has_text"):
+            yield ("error", "免费模型把输出额度用于思考，未能生成完整回答；请重试或切换引擎")
+        else:
+            yield piece
 
 
 def _stream_deepseek(cfg, messages, key, max_tokens, temperature,

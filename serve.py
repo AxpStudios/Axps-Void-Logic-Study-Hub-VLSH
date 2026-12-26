@@ -4444,8 +4444,8 @@ def h_POST_api_admin_ai(app, ctx):
         if isinstance(ms, str):
             ms = [m.strip() for m in ms.split(",") if m.strip()]
         if ms:
-            if any(m not in {"glm-4.5-flash", "glm-4.7-flash", *ai.DEFAULT_CONFIG["models"]} for m in ms):
-                return app._err("仅支持智谱 GLM-4.5-Flash；可按需配置 GLM-4.7-Flash 后备")
+            if any(m not in {"glm-4.7-flash", *ai.DEFAULT_CONFIG["models"]} for m in ms):
+                return app._err("仅支持智谱 GLM-4.7-Flash")
             cfg["models"] = list(dict.fromkeys(ms))
     if body.get("clear_key"):
         cfg["api_key"] = ""
@@ -4540,7 +4540,7 @@ def h_POST_api_admin_ai_test(app, ctx):
                             "fallback": bool(meta and not matches),
                             "ms": (meta or {}).get("ms")})
             continue
-        pc = ai.paid_provider_config(cfg, prov) or {"model": (cfg.get("models") or ["glm-4.5-flash"])[0]}
+        pc = ai.paid_provider_config(cfg, prov) or {"model": (cfg.get("models") or ["glm-4.7-flash"])[0]}
         ok, out, meta = ai.ask_msgs([{"role": "user", "content": "Reply with: OK"}], api_key=(body.get("api_key") or "").strip() or cfg.get("api_key") or "", provider=prov, retries=0, max_tokens=64, temperature=0.2)
         if ok and meta and (meta.get("fallback_from") or meta.get("provider") != prov):
             ok, out = False, "测试请求实际回退到其他模型"

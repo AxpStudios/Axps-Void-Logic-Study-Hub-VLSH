@@ -36,9 +36,9 @@ finally:
 # 1b. 发版前文案/入口回归（纯本地，不依赖模型）
 h = open(os.path.join(ROOT, "forum.html"), encoding="utf-8").read()
 aicfg = open(os.path.join(ROOT, "ai_config.example.json"), encoding="utf-8").read()
-check("old GLM model removed from UI/config/defaults",
-      "glm-4.5-flash" in h and "claude-sonnet-5-6" in h
-      and "gpt-6.2-sol" in h and "glm-4.5-flash" in aicfg, "stale model string")
+check("retired GLM removed from UI/config/defaults",
+      "glm-4.7-flash" in h and "claude-sonnet-5-6" in h
+      and "gpt-6.2-sol" in h and "glm-4.7-flash" in aicfg and "glm-4.5-flash" not in aicfg, "stale model string")
 check("pay QR wording has no local absolute path",
       "D:\\ltcs" not in h and "pay-qr.png" not in h and "收款码由站长在后台配置" in h)
 check("forgot ids unique", h.count('id="fCode"') == 1 and 'id="forgotFCode"' in h)

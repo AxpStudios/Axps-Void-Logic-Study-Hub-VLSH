@@ -79,8 +79,8 @@ copy ai_config.example.json ..\ai_config.json
 | `api_key` / `base_url` / `models` / `timeout` | Zhipu GLM |
 | `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek (`deepseek-flash`, native image input supported) |
 | `claude_api_key` / `relay_api_key` / `ai_timeout` | Separate LMU keys for Claude and GPT/candidates (saved independently in Admin → AI settings, only masked hints returned). The former generic key is not treated as an LMU key. |
-| Previous premium candidates (no longer listed) | `kimi-k3`, `kimi-k2.5`, `glm-5.3`, `glm-4.7-flash`, `qwen3.8-max`, `minimax-m3`, `doubao-seed-2.1-pro`. AI Pro+ lists only the four current models below. |
-| Current four-model set | Zhipu `glm-4.5-flash` (default free route), official DeepSeek `deepseek-flash` (V4.1-Flash, native vision), LMU `claude-sonnet-5-6` (Anthropic) and LMU `gpt-6.2-sol` (OpenAI). Legacy defaults migrate without removing keys; retired candidates are no longer listed. Zhipu documents 4.5-Flash as retired; the requested model ID is retained rather than silently substituted. |
+| Other previous candidates (no longer listed) | `kimi-k3`, `kimi-k2.5`, `glm-5.3`, `qwen3.8-max`, `minimax-m3`, `doubao-seed-2.1-pro`. AI Pro+ lists only the four current models below. |
+| Current four-model set | Zhipu `glm-4.7-flash` (default free route), official DeepSeek `deepseek-flash` (V4.1-Flash, native vision), LMU `claude-sonnet-5-6` (Anthropic) and LMU `gpt-6.2-sol` (OpenAI). The retired `glm-4.5-flash` default migrates automatically without removing keys. A reasoning response that exhausts the allowance is exposed or explicitly reported only after completion in streaming mode, not mistaken for an already completed answer. |
 | `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | LMU `claude-sonnet-5-6` uses native `/v1/messages` (`x-api-key` + `anthropic-version: 2023-06-01`) and omits the unsupported `temperature` parameter; `gpt-6.2-sol` uses OpenAI-compatible `/v1/chat/completions`. Both premium routes have separate keys and stream text replies. GLM and DeepSeek keep separate endpoints; legacy default URLs migrate without sending premium credentials elsewhere. A failed premium route falls back to the free route only when configured and permitted. |
 | `vision_provider` / `glm_vision_model` | Image vision route: `deepseek` (default, native DeepSeek vision) or `glm` with `glm_vision_model`, e.g. `glm-4.6v-flash` |
 | `max_chars` | Max characters of post body sent to the AI |
@@ -171,7 +171,7 @@ The AI admin panel can test Claude and GPT connectivity separately, without reve
 | Learning collections | Public/private collections with ordering and Markdown export |
 | Author pages, follow & feed | Public timeline/profile, badges, public collections, `follows` and following-only feed |
 | Header | Full-width at the top. Once scrolling past the opening area, a small translucent shortcut capsule fades and slides into the top center; it retracts on returning to the top or changing views. System reduced-motion settings apply. |
-| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v38`; nothing uploaded until submit |
+| Offline draft box | Per-account local drafts in the composer with PWA `anstudy-v39`; nothing uploaded until submit |
 | Personal API Tokens | `/api/tokens`, single-display `vls_` token, SHA-256 at rest, `read` (GET only) / `write` scopes, revoke and last-used time |
 | Static Python checker | `/api/code/ast-check` is AST-only and never executes submitted code; existing JS/HTML sandbox stays |
 | Online backup & restore | Admin **Data backup** supports immediate backup, download, a daily hour-minute schedule (default 03:00 local, enable/disable, retention) and confirmed restore from ZIP; a current safety snapshot is made before restore. `backup.py` uses SQLite backup API for WAL-safe snapshots with account/admin/oauth JSONs in `../backup/VLSH-date.zip`, keeping 14 copies |
