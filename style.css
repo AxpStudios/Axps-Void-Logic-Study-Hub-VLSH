@@ -5832,7 +5832,7 @@ body[data-layout="phone"] header.topbar .userbox .unname { display: none; }
 body[data-layout="phone"] header.topbar .userbox .uhandle { font-size: 10.5px; }
 
 /* 宽通栏在页首，滚离后收成居中胶囊；往返均渐变，不改滚动位置。 */
-body::after { content: ""; display: block; height: var(--topbar-shell, 68px); }
+/* 给固定通栏占用页面里的真实高度，内容从顶栏下方开始。 */
 header.topbar {
   --nav-pad: clamp(14px, 3vw, 34px);
   position: fixed; top: 18px; left: 0; right: 0; z-index: 40;
@@ -5872,7 +5872,6 @@ body.is-topbar-compact header.topbar .logo { flex: 0 0 auto; z-index: 2; }
 body.is-topbar-compact header.topbar .logo .mark { width: 28px; height: 28px; }
 body.is-topbar-compact header.topbar .spacer { display: none; }
 body.is-topbar-compact header.topbar .userbox .btn { min-height: 32px; }
-body[data-layout="phone"]::after { height: calc(64px + max(12px, env(safe-area-inset-top, 0px))); }
 body[data-layout="phone"] header.topbar { top: 8px; min-height: 52px; width: calc(100% - 2 * var(--nav-pad)); }
 body[data-layout="phone"].is-topbar-compact header.topbar { padding: 7px 10px; max-width: calc(100% - 20px); }
 body.is-topbar-compact header.topbar { transition-duration: .32s; }
@@ -5964,3 +5963,5 @@ body.ui-dark header.topbar .topbar-dock {background:rgba(25,33,52,.97); color:#e
 .topbar-dock [data-open="login"] {height:30px; white-space:nowrap; padding:5px 10px; font-size:12px; box-shadow:none !important;}
 .body[data-layout="phone"] header.topbar .topbar-dock {gap:2px; padding:0 6px; max-width:calc(100vw - 18px);}
 @media (prefers-reduced-motion:reduce) {body.topbar-docked header.topbar .topbar-dock {animation:none;}}
+/* 所有断点与安全区均保留通栏下方至少 12px 的起读间隙。 */
+body #app { padding-top: calc(var(--topbar-space, 86px) + 12px + env(safe-area-inset-top, 0px)) !important; }

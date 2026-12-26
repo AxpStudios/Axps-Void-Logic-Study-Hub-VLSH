@@ -145,6 +145,7 @@ check("下滑态改用原生动画滑入，不依赖透明点击层", 'topbar-do
 check("触控区域、键盘名称和减动效", 'width:29px; height:29px' in _dock_css and 'prefers-reduced-motion:reduce' in _dock_css and all(f'data-open="{x}"' in HTML for x in ('inbox','ai','more','logout','login')))
 check("首页回到顶部，不拦截页面滚轮", 'Math.max(0, window.scrollY) > 160' in HTML and 'passive: true' in HTML and "addEventListener('click', e =>" in HTML)
 check("切换视图收起，菜单由原处理器负责实际动作", "function show(v) {" in HTML and "topbar-docked" in HTML[HTML.index('function show(v) {'):HTML.index('function show(v) {')+700] and "button.click()" in HTML[HTML.index('function initTopbarDock()'):HTML.index('function renderUserBox()')])
+check("固定通栏预留正文空间，避免遮挡标题和工具栏", 'body #app { padding-top: calc(var(--topbar-space, 86px) + 12px + env(safe-area-inset-top, 0px)) !important; }' in HTML and 'new ResizeObserver(measure).observe(header);' in HTML[HTML.index('(function topbarScroll() {'):HTML.index('    // 通知轮询')])
 
 print("\n--- F3. 手机端菜单可点击并可用键盘操作 ---")
 check("更多菜单声明 menu 角色", "el.setAttribute('role', 'menu');" in HTML)

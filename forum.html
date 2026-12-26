@@ -12394,7 +12394,14 @@ async function openShop() {
       const header = document.querySelector('header.topbar');
       if (!header) return;
       let headerHeight = header.offsetHeight;
-      const measure = () => { headerHeight = header.offsetHeight; };
+      const measure = () => {
+        headerHeight = header.offsetHeight;
+        // 用真实通栏高度，避免不同宽度下固定顶栏和首屏正文重叠。
+        const space = Math.ceil(header.getBoundingClientRect().bottom) + 12;
+        document.body.style.setProperty('--topbar-space', space + 'px');
+        document.body.style.setProperty('--topbar-space-phone', space + 'px');
+      };
+      new ResizeObserver(measure).observe(header);
       window.addEventListener('resize', measure, { passive: true });
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
       const narrow = window.matchMedia('(max-width: 659px)');
