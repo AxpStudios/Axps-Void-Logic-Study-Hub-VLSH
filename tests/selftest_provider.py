@@ -50,9 +50,9 @@ def check(name, cond, extra=""):
 print("--- 1. provider 清单 ---")
 provs = ai.list_providers()
 ids = [p["id"] for p in provs]
-check("无渠道 Key 时仅免费与直连启用，付费/待开通候选全部禁用",
+check("无渠道 Key 时仅免费与直连启用，四路模型均列出",
       [p["id"] for p in provs if p["available"]] == ["glm", "deepseek"]
-      and len(provs) == 9
+      and len(provs) == 4
       and not any(ai.load_config().get(k) for k in ("claude_api_key", "relay_api_key", "ai_api_key")),
       ids)
 glm = [p for p in provs if p["id"] == "glm"][0]

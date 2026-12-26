@@ -142,14 +142,14 @@ try:
         ai._post_json = _bounded_fallback
         ai.urllib.request.urlopen = _loopback_http
         try:
-            ai.save_config({'api_key':'dummy-zhipu-format','relay_api_key':'dummy-relay-key','ds_api_key':'dummy-ds','claude_api_key':'dummy-claude-lmu','claude_model':'claude-opus-5-5','gpt_model':'gpt-6.3-astra','enabled':True,'default_provider':'glm'})
+            ai.save_config({'api_key':'dummy-zhipu-format','relay_api_key':'dummy-relay-key','ds_api_key':'dummy-ds','claude_api_key':'dummy-claude-lmu','claude_model':'claude-sonnet-5-6','gpt_model':'gpt-6.2-sol','enabled':True,'default_provider':'glm'})
             base_cfg = orig_load()
             ai.load_config = lambda c=base_cfg: c
             ai._stream_deepseek = lambda *args, **kw: [('error','mock-disabled')]
-            check('GLM、直连 DS、LMU Claude、GPT 可用，其他七项待开通', [(x['id'],x['available']) for x in ai.list_providers() if x['available']] == [('glm',True),('deepseek',True),('claude',True),('gpt',True)] and len(ai.list_providers())==11, [(x['id'],x['available']) for x in ai.list_providers()])
+            check('GLM、直连 DS、LMU Claude、GPT 可用，只显示四款指定模型', [(x['id'],x['available']) for x in ai.list_providers() if x['available']] == [('glm',True),('deepseek',True),('claude',True),('gpt',True)] and len(ai.list_providers())==4, [(x['id'],x['available']) for x in ai.list_providers()])
             check('密钥保存不回传', 'ai_api_key' not in json.dumps(ai.list_providers()))
             test_root = 'http://127.0.0.1:1'
-            for pid, model in [('claude','claude-opus-5-5'),('gpt','gpt-6.3-astra')]:
+            for pid, model in [('claude','claude-sonnet-5-6'),('gpt','gpt-6.2-sol')]:
                 cfg=dict(base_cfg)
                 cfg[pid+'_base_url'] = ai.DEFAULT_CONFIG[pid+'_base_url']; cfg['relay_base_url'] = ''
                 ai.load_config = lambda c=cfg: c
@@ -186,7 +186,7 @@ try:
                     m=orig_load()
                 finally:
                     ai.DEFAULT_CONFIG['claude_base_url'], ai.DEFAULT_CONFIG['gpt_base_url'] = orig_high, orig_low
-            check('GPT 与 Claude 分别使用各自模型名', base_cfg['claude_model']!=base_cfg['gpt_model'] and base_cfg['gpt_model']=='gpt-6.3-astra')
+            check('GPT 与 Claude 分别使用各自模型名', base_cfg['claude_model']!=base_cfg['gpt_model'] and base_cfg['gpt_model']=='gpt-6.2-sol')
         finally:
             ai.load_config=orig_load; ai.AI_CONFIG_FILE=old_cfg
             ai._post_json=orig_post_json; ai.urllib.request.urlopen=orig_http
@@ -205,13 +205,13 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
                         'gpt_base_url':'https://api.lmuai.ai/v1/responses'})
         ai.load_config = orig_load
         m=ai.load_config()
-        check('旧默认迁移到可用别名', m['claude_model']=='claude-opus-5-5' and m['gpt_model']=='gpt-6.3-astra', (m['claude_model'],m['gpt_model']))
+        check('旧默认迁移到可用别名', m['claude_model']=='claude-sonnet-5-6' and m['gpt_model']=='gpt-6.2-sol', (m['claude_model'],m['gpt_model']))
         actual_urls = [m['claude_base_url'], m['gpt_base_url'], m['relay_base_url'], m['base_url'], m['ds_base_url'], m['ds_api_key']]
         expected_urls = [ai.DEFAULT_CONFIG['claude_base_url'], 'https://api.lmuai.ai/v1/chat/completions', 'https://api.lmuai.ai/v1/models', ai.DEFAULT_CONFIG['base_url'], 'https://api.deepseek.com/v1/chat/completions', 'qa-direct-ds']
         check('旧付费地址迁移 LMU，GLM/DS 直连不变', actual_urls == expected_urls, (actual_urls, expected_urls))
         ai.save_config({'claude_model':'claude-opus-5-4','gpt_model':'gpt-5.5'})
         m=ai.load_config(); check('自定义及可选模型不被覆盖', m['claude_model']=='claude-opus-5-4' and m['gpt_model']=='gpt-5.5')
-        m=ai.load_config(); check('默认模型正确', ai.DEFAULT_CONFIG['claude_model']=='claude-opus-5-5' and ai.DEFAULT_CONFIG['gpt_model']=='gpt-6.3-astra')
+        m=ai.load_config(); check('默认模型正确', ai.DEFAULT_CONFIG['claude_model']=='claude-sonnet-5-6' and ai.DEFAULT_CONFIG['gpt_model']=='gpt-6.2-sol')
     finally: ai.AI_CONFIG_FILE=old_cfg
     try:
         ai.save_config({'claude_base_url':'https://api.lmuai.ai/v1'})
@@ -244,10 +244,11 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             def _err(self, msg, code=400): return code, {'error': msg}, None
             def _ok(self, **kw): return 200, kw, None
         ai._ask_paid = mock_paid
-        ai.paid_provider_config = lambda c,p: dict(orig_paid_config(c,p), model=p+'-dummy')
+        ai.paid_provider_config = lambda c,p: dict(orig_paid_config(c,p) or {'model':'unused','key':'','url':''}, model=p+'-dummy')
         code, r, _ = serve.h_POST_api_admin_ai_test(App(), {'q':{}, 'body':{'provider':'gpt'}})
         check('单线路测试失败拒绝且不把 Claude Key 发给 GPT', code==502 and 'error' in r and pcfgs=={'gpt':'qa-gpt-only'}, (code, pcfgs))
         ai._ask_paid = lambda *a, **k: (False, 'HTTP 401 无效', None)
+        original_unknown = orig_ask
         code, r, _ = serve.h_POST_api_admin_ai_test(App(), {'q':{}, 'body':{'provider':'claude'}})
         check('Claude 测试失败不借 GLM 或 GPT', code==502 and 'error' in r, r)
         for who, is_lmu in [('glm',True),('deepseek',True),('claude',True),('gpt',True)]:
@@ -258,7 +259,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         got = orig_load.__globals__['_file_defaults']()
         for who, key, field in [('glm', 'qa-glm-free','api_key'),('deepseek','qa-ds-direct','ds_api_key'),('claude','qa-claude-only','claude_api_key'),('gpt','qa-gpt-only','relay_api_key')]:
             check('保存后的各自配置隔离 '+who, got.get(field)==key, who)
-        ai.is_configured, ai._ask_paid, ai.paid_provider_config = orig_ready, orig_ask, orig_paid_config
+        ai.is_configured, ai._ask_paid, ai.paid_provider_config = orig_ready, original_unknown, orig_paid_config
+        ai.load_config = orig_load
         sent = []
         orig_post = ai._post_json
         ai._post_json = lambda *a, **k: sent.append(True)
@@ -266,20 +268,20 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             code, r, _ = ai.ask_msgs([{'role':'user','content':'test'}], provider='kimi-k3', retries=0)
         finally:
             ai._post_json = orig_post
-        check('LMU 未实测开通候选不发请求或静默切 GLM', not code and r and '未启用' in r and not sent, (code,r,sent))
+        check('未知后端拒绝且不请求或静默切 GLM', not code and r and ('后端' in r or '未启用' in r) and not sent, (code,r,sent))
         ai.save_config(dict(ai.DEFAULT_CONFIG, relay_base_url='', relay_api_key='qa-gpt-only'))
         ai.load_config = orig_load
         check('有 GPT Key、未启候选仍禁用', orig_ready('kimi-k3') is False and orig_ready('fakeprovider') is False)
         ai.save_config(dict(ai.DEFAULT_CONFIG, ai_api_key='qa-old-generic-only'))
         ai.load_config = orig_load
-        check('旧通用Key不混入或显示为LMU Claude/GPT', len(ai.list_providers())==11 and [p['id'] for p in ai.list_providers() if p['available']]==[] and [p['id'] for p in ai.list_providers()][:4]==['glm','deepseek','claude','gpt'] and not ai.is_configured('claude') and not ai.is_configured('gpt'), [(p['id'],p['available']) for p in ai.list_providers()])
+        check('旧通用Key不混入或显示为LMU Claude/GPT', len(ai.list_providers())==4 and [p['id'] for p in ai.list_providers() if p['available']]==[] and [p['id'] for p in ai.list_providers()][:4]==['glm','deepseek','claude','gpt'] and not ai.is_configured('claude') and not ai.is_configured('gpt'), [(p['id'],p['available']) for p in ai.list_providers()])
         local = dict(cfg, extra_premium_enabled=True, relay_api_key='qa-gpt-only', claude_api_key='qa-claude-only', relay_base_url='')
         ai.save_config(local)
         ai.load_config = orig_load
-        check('待开通候选不能因历史标记或 GPT Key 绕过', not orig_ready('kimi-k3') and next(x for x in orig_list() if x['id']=='kimi-k3')['reason']=='pending')
+        check('名单外模型不能因历史标记或 GPT Key 绕过', not orig_ready('kimi-k3') and all(x['id'] in {'glm','deepseek','claude','gpt'} for x in orig_list()))
         ai.load_config = lambda: local
         ok, err, _ = orig_ask(local, 'kimi-k3', [{'role':'user','content':'hi'}], 'qa-gpt-only', 0, 16, 0.2)
-        check('候选未配置显式地址时绝不发 GPT 线路', not ok and 'LMU' in str(err), err)
+        check('未知后端绝不发 GPT 线路', not ok and '未知' in str(err), err)
         ai.load_config = orig_load
         # Prove real transport rejects bad key, with real key never loaded or logged.
         ai.save_config(dict(ai.DEFAULT_CONFIG, enabled=True, api_key='qa-free-only', claude_api_key='qa-this-is-not-a-valid-LMU-key'))

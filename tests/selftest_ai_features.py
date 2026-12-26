@@ -11,6 +11,8 @@ def check(name, cond, extra=""):
     print(("PASS " if cond else "FAIL ") + name + (("  " + str(extra)) if not cond else ""))
     if not cond: FAILS.append(name)
 def call(path, method="GET", body=None, tok=None):
+    if path.endswith('/api/auth/register') and isinstance(body,dict) and not body.get('email'):
+        raise ValueError('Registration tests require a disposable root / ASS_TEST_MODE=1 and test email.')
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method)
     req.add_header("Content-Type", "application/json")
@@ -22,20 +24,21 @@ def call(path, method="GET", body=None, tok=None):
         except Exception: return e.code, {}
 # 1. 解析重试最多 2 次调用（用假 ask_msgs 计数）
 seq = ["不是 JSON", '{"tags": [], "concepts": ["测试"]}']; calls = []; orig = ai_tools.ai.ask_msgs
-def fake(messages, **kw):
+def fake(*args, **kw):
     calls.append(kw.get("retries")); return True, seq[len(calls) - 1], {}
-ai_tools.ai.ask_msgs = fake
+ai_tools.ai.load_config = lambda: dict(ai_tools.ai.DEFAULT_CONFIG, enabled=True, api_key='qa-only')
 try:
     ok, res = ai_tools.post_tags_concepts("标题", "正文")
     check("JSON retry makes at most 2 calls", ok and len(calls) == 2 and calls == [0, 0], (ok, calls))
 finally:
     ai_tools.ai.ask_msgs = orig
+    ai_tools.ai.load_config = ai_tools.ai._file_defaults
 # 1b. 发版前文案/入口回归（纯本地，不依赖模型）
 h = open(os.path.join(ROOT, "forum.html"), encoding="utf-8").read()
 aicfg = open(os.path.join(ROOT, "ai_config.example.json"), encoding="utf-8").read()
 check("old GLM model removed from UI/config/defaults",
-      "glm-4.5-flash" not in h and "glm-4.5-flash" not in aicfg
-      and "glm-4.7-flash" in h, "stale model string")
+      "glm-4.5-flash" in h and "claude-sonnet-5-6" in h
+      and "gpt-6.2-sol" in h and "glm-4.5-flash" in aicfg, "stale model string")
 check("pay QR wording has no local absolute path",
       "D:\\ltcs" not in h and "pay-qr.png" not in h and "收款码由站长在后台配置" in h)
 check("forgot ids unique", h.count('id="fCode"') == 1 and 'id="forgotFCode"' in h)
@@ -49,7 +52,7 @@ check("post tag and sandbox explainer entries exist",
 # 2. 注册测试用户
 suffix = uuid.uuid4().hex[:8]; name = "t_" + suffix
 msg = "t_" + uuid.uuid4().hex[:8]; mail = msg + "@example.com"
-st, r = call("/api/auth/register", "POST", {"name": name, "password": "pw123456", "phone": "131" + str(int(str(suffix).replace("a", "1").replace("b", "2").replace("c", "3").replace("d", "4").replace("e", "5").replace("f", "6"), 16))[-8:].zfill(8)})
+st, r = call("/api/auth/register", "POST", {"name": name, "email": mail, "password": "pw123456", "phone": "131" + str(int(str(suffix).replace("a", "1").replace("b", "2").replace("c", "3").replace("d", "4").replace("e", "5").replace("f", "6"), 16))[-8:].zfill(8)})
 tok = r.get("token")
 if not tok: raise SystemExit("cannot register test user: %s" % r)
 u = next(v for v in acct.load_users().values() if v.get("name") == name); uid = u["id"]

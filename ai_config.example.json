@@ -8,7 +8,7 @@
 
   "_glm": "---- 智谱 GLM（免费档，所有登录用户可用）----",
   "base_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-  "models": ["glm-4-flash", "glm-4.7-flash"],
+  "models": ["glm-4.5-flash"],
   "_api_key": "去 https://open.bigmodel.cn/ 申请，免费额度够日常用",
   "api_key": "",
   "timeout": 45,

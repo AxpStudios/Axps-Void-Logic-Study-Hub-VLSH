@@ -35,7 +35,7 @@ DEFAULT_CONFIG = {
     # ---- 智谱云端（免费档）
     "base_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
     # 免费模型：GLM-4-Flash / GLM-4.7-Flash（默认列表只放当前可用的模型）
-    "models": ["glm-4-flash", "glm-4.7-flash"],
+    "models": ["glm-4.5-flash"],
     "api_key": "",
     "timeout": 45,
 
@@ -51,9 +51,9 @@ DEFAULT_CONFIG = {
     "relay_base_url": "https://api.lmuai.ai/v1/models",
     "ai_timeout": 60,
     "claude_base_url": "https://api.lmuai.ai/v1/messages",
-    "claude_model": "claude-opus-5-5",
+    "claude_model": "claude-sonnet-5-6",
     "gpt_base_url": "https://api.lmuai.ai/v1/chat/completions",
-    "gpt_model": "gpt-6.3-astra",
+    "gpt_model": "gpt-6.2-sol",
     # 视觉输入：deepseek = 带图片时自动调用 deepseek-flash 原生多模态；空/glm = 文本模型，不发送图片块
     "vision_provider": "deepseek",
     # GLM 侧的视觉模型（用户明确选择 GLM 视觉时可配置，如 glm-4.6v-flash）；空 = 不启用视觉
@@ -81,13 +81,12 @@ RELAY_PENDING_MODELS = ("kimi-k3", "kimi-k2.5", "glm-5.3", "glm-4.7-flash",
 LMU_BASE_URL = "https://api.lmuai.ai/v1/chat/completions"
 LMU_API_ORIGIN = "https://api.lmuai.ai/v1"
 LEGACY_RELAY_BASE_URL = "https://www.token8341.com/v1/chat/completions"
-RELAY_ALLOWED_MODELS = ("claude-opus-5-5", "gpt-6.3-astra", "gpt-6-astra", "gpt-5.5",
-                        "claude-opus-5-5-cc", "gpt-oss-120b")
+RELAY_ALLOWED_MODELS = ("claude-sonnet-5-6", "gpt-6.2-sol")
 # 旧默认在本次 Key 的渠道中返回 model_not_found，迁移到已实际验证的别名。
 # 仅迁移这两个旧默认；其它显式配置原样保留。
 RELAY_MODEL_MIGRATIONS = {
-    "claude_model": {"claude-opus-5-5-cc": "claude-opus-5-5"},
-    "gpt_model": {"gpt-oss-120b": "gpt-6.3-astra"},
+    "claude_model": {"claude-opus-5-5": "claude-sonnet-5-6", "claude-opus-5-5-cc": "claude-sonnet-5-6"},
+    "gpt_model": {"gpt-6.3-astra": "gpt-6.2-sol", "gpt-6-astra": "gpt-6.2-sol", "gpt-oss-120b": "gpt-6.2-sol"},
 }
 
 
@@ -108,6 +107,8 @@ def relay_error_reason(exc):
 
 
 def _migrate_relay_models(cfg):
+    if cfg.get("models") == ["glm-4-flash", "glm-4.7-flash"]:
+        cfg["models"] = list(DEFAULT_CONFIG["models"])
     for k, aliases in RELAY_MODEL_MIGRATIONS.items():
         old = cfg.get(k)
         if isinstance(old, str) and old.strip().lower() in aliases:
@@ -189,7 +190,7 @@ def is_configured(provider=None):
     if not cfg.get("enabled"):
         return False
     provider = provider or cfg.get("default_provider") or "glm"
-    if provider in RELAY_PENDING_MODELS:
+    if provider not in ("glm", "glm_vision", "deepseek", "claude", "gpt"):
         return False
     if provider == "deepseek":
         return bool((cfg.get("ds_api_key") or "").strip())
@@ -199,9 +200,7 @@ def is_configured(provider=None):
     if provider == "glm":
         return bool((cfg.get("api_key") or "").strip())
     if provider in ("claude", "gpt"):
-        key = "claude_api_key" if provider == "claude" else "relay_api_key"
-        return bool(str(cfg.get(key) or "").strip()
-                    and _is_lmu_protocol_url(str(cfg.get(provider + "_base_url") or "").strip(), provider))
+        return _provider_ready(cfg, provider)
     return bool((cfg.get("api_key") or "").strip())
 
 
@@ -219,23 +218,21 @@ def list_providers():
     cfg = load_config()
     glm_key = (cfg.get("api_key") or "").strip()
     ds_key = (cfg.get("ds_api_key") or "").strip()
-    has_route = any((cfg.get(k) or "").strip() for k in
-                    ("relay_api_key", "claude_api_key", "ai_api_key"))
 
     out = [
         {
             "id": "glm",
-            "name": "GLM 云端",
-            "desc": "智谱 GLM-4-Flash，免费，需要联网",
+            "name": MODEL_DISPLAY["glm"],
+            "desc": "智谱 GLM-4.5-Flash，免费，需要联网",
             "available": bool(glm_key),
             "reason": "" if glm_key else "nokey",
             "default": (cfg.get("default_provider") or "glm") == "glm",
-            "model": (cfg.get("models") or ["glm-4-flash"])[0],
+            "model": (cfg.get("models") or ["glm-4.5-flash"])[0],
             "paid": False,
         },
         {
             "id": "deepseek",
-            "name": "DeepSeek 云端",
+            "name": MODEL_DISPLAY["deepseek"],
             "desc": "DeepSeek-V4.1-Flash，更强，需赞助",
             "available": bool(ds_key),
             "reason": "" if ds_key else "nokey",
@@ -246,47 +243,35 @@ def list_providers():
         },
     ]
     # 灵眸分组模型可能不同：Claude/GPT 各查可用性，其他模型在实测开通前显式禁用。
-    if has_route:
-        for pid, name in (("claude", "Claude 云端"), ("gpt", "GPT 云端")):
-            ready = bool(_is_lmu_protocol_url(str(cfg.get(pid + "_base_url") or "").strip(), pid)
-                         and str(cfg.get("claude_api_key" if pid == "claude" else "relay_api_key") or "").strip())
-            out.append({
-                "id": pid, "name": name,
-                "desc": "%s，累计赞助超过 ¥50 解锁（站长/管理员例外）" % (
-                    cfg.get(pid + "_model") or pid),
-                "available": ready,
-                "reason": "" if ready else "nokey",
-                "default": (cfg.get("default_provider") or "glm") == pid,
-                "model": cfg.get(pid + "_model") or pid, "paid": True,
-                "min_sponsor": 50, "strict_min": True,
-            })
-        for mid in RELAY_PENDING_MODELS:
-            ready = bool(str(cfg.get("relay_api_key") or "").strip()
-                         and str(cfg.get("relay_base_url") or "").strip())
-            out.append({
-                "id": mid, "name": mid + ("（LMU 待实测）" if ready else "（LMU 未启用）"),
-                "desc": "高级赞助档；需在 LMU 完成本渠道实测开通后启用", "available": False, "reason": "pending", "model": mid,
-                "paid": True, "min_sponsor": 50, "strict_min": True,
-            })
-    else:
-        for mid in RELAY_PENDING_MODELS:
-            out.append({"id": mid, "name": mid + "（LMU 未启用）", "desc": "高级赞助档；等待 LMU 开通并验证",
-                        "available": False, "reason": "pending", "model": mid,
-                        "paid": True, "min_sponsor": 50, "strict_min": True})
+    for pid, name in (("claude", "Claude Sonnet 5.6"), ("gpt", "GPT-6.2 Sol")):
+        ready = _provider_ready(cfg, pid)
+        out.append({
+            "id": pid, "name": MODEL_DISPLAY[pid],
+            "desc": "LMU AI · %s · 累计赞助超过 ¥50 解锁（站长/管理员例外）" % MODEL_DISPLAY[pid],
+            "available": ready,
+            "reason": "" if ready else "nokey",
+            "default": (cfg.get("default_provider") or "glm") == pid,
+            "model": cfg.get(pid + "_model") or pid, "paid": True,
+            "min_sponsor": 50, "strict_min": True,
+        })
     return out
 
 
-PAID_PROVIDERS = ("deepseek", "claude", "gpt") + RELAY_PENDING_MODELS
+PAID_PROVIDERS = ("deepseek", "claude", "gpt")
+MODEL_DISPLAY = {"glm":"GLM-4.5-Flash","deepseek":"DeepSeek V4.1-Flash","claude":"Claude Sonnet 5.6","gpt":"GPT-6.2 Sol"}
+
+def _provider_ready(cfg, pid):
+    if pid in ("claude", "gpt"):
+        return bool(_is_lmu_protocol_url(str(cfg.get(pid+"_base_url") or "").strip(),pid) and str(cfg.get("claude_api_key" if pid=="claude" else "relay_api_key") or "").strip())
+    if pid in PAID_PROVIDERS:
+        return bool(str(cfg.get("ds_api_key" if pid=="deepseek" else "relay_api_key") or "").strip())
+    return bool(str(cfg.get("api_key") or "").strip())
 
 
 def paid_provider_config(cfg, provider):
     pid = (provider or "").strip().lower()
     if pid not in PAID_PROVIDERS:
         return None
-    if pid in RELAY_PENDING_MODELS:
-        return {"url": cfg.get("relay_base_url") or "",
-                "model": pid, "key": (cfg.get("relay_api_key") or "").strip(),
-                "timeout": int(cfg.get("ai_timeout") or 60), "label": pid}
     return {
         "url": (cfg.get("ds_base_url") or DEFAULT_CONFIG["ds_base_url"]) if pid == "deepseek" else
                (cfg.get(pid + "_base_url") or DEFAULT_CONFIG[pid + "_base_url"]),
@@ -354,7 +339,7 @@ def _anthropic_payload(pc, messages, max_tokens, temperature, stream=False):
                "messages": turns, "stream": bool(stream)}
     if system:
         payload["system"] = "\n\n".join(system)
-    elif temperature:
+    elif temperature and not str(pc.get("model") or "").lower().startswith("claude-sonnet-5-6"):
         payload["temperature"] = temperature
     return payload
 
@@ -566,7 +551,7 @@ def ask(system_prompt, user_content, api_key=None, retries=1,
 
 def _ask_glm(cfg, messages, key, retries, max_tokens, temperature, models_override=None):
     """云端智谱 GLM。原逻辑保持不变。"""
-    models = models_override or cfg.get("models") or ["glm-4-flash"]
+    models = models_override or cfg.get("models") or ["glm-4.5-flash"]
     if isinstance(models, str):
         models = [models]
     timeout = int(cfg.get("timeout") or 45)
@@ -637,7 +622,7 @@ def _ask_paid(cfg, provider, messages, key, retries, max_tokens, temperature,
         key = pc["key"]
     if provider in ("claude", "gpt") and not _is_lmu_protocol_url(pc["url"], provider):
         return False, "仅支持 LMU 的对应协议地址", None
-    if provider in RELAY_PENDING_MODELS or not pc["url"] or not key:
+    if not pc["url"] or not key:
         return False, "LMU 渠道未开通该模型，或缺少受支持接口/独立 Key", None
     if messages_have_image(messages) and provider not in ("deepseek", "glm"):
         return False, "%s 暂未配置视觉输入，请文字描述图片或切换带视觉的引擎" % pc["label"], None
@@ -821,8 +806,6 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
         pc = paid_provider_config(cfg, want)
         if not pc["key"] or not pc["url"]:
             return False, "LMU 渠道未配置 %s 的 Key 或受支持接口" % pc["label"], None
-        if want in RELAY_PENDING_MODELS:
-            return False, "LMU 渠道的 %s 尚未启用，需先实测开通" % want, None
         ok, text, meta = _ask_paid(cfg, want, messages, pc["key"], retries,
                                    max_tokens, temperature)
         if ok:
@@ -846,7 +829,7 @@ def ask_msgs(messages, api_key=None, retries=1, max_tokens=700, temperature=0.3,
             meta2["fallback_reason"] = str(text)[:100]
         return ok2, text2, meta2
     if want not in ("glm", "deepseek", "glm_vision"):
-        want = "glm"
+        return False, "未知的 AI 后端", None
 
     # ---- 智谱视觉模型（图片输入）：固定使用 glm_vision_model，不回退文本模型
     if want == "glm_vision":
@@ -993,7 +976,7 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
 
 def _stream_glm(cfg, messages, key, max_tokens, temperature):
     """流式调智谱 GLM（免费档）。"""
-    models = cfg.get("models") or ["glm-4-flash"]
+    models = cfg.get("models") or ["glm-4.5-flash"]
     if isinstance(models, str):
         models = [models]
     for piece in _stream_openai(
@@ -1073,7 +1056,8 @@ def ask_msgs_stream(messages, max_tokens=700, temperature=0.3, provider=None,
                         "usage": usage})
         return
     if want not in ("glm", "deepseek", "glm_vision"):
-        want = "glm"
+        yield ("error", "未知的 AI 后端")
+        return
 
     if want == "glm_vision":
         gm = (cfg.get("glm_vision_model") or "").strip()

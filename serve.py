@@ -232,7 +232,7 @@ def save_image(raw):
 
 
 PROVIDER_LABELS = {"glm": "GLM", "deepseek": "DeepSeek", "claude": "Claude", "gpt": "GPT"}
-PROVIDER_LABELS.update({m: m for m in ai.RELAY_PENDING_MODELS})
+PROVIDER_LABELS.update(ai.MODEL_DISPLAY)
 
 def _apply_provider_entitlements(provs, u):
     """密钥可用性是配置状态，用户能否调用另由服务端判定。"""
@@ -4444,7 +4444,9 @@ def h_POST_api_admin_ai(app, ctx):
         if isinstance(ms, str):
             ms = [m.strip() for m in ms.split(",") if m.strip()]
         if ms:
-            cfg["models"] = ms[:5]
+            if any(m not in {"glm-4.5-flash", "glm-4.7-flash", *ai.DEFAULT_CONFIG["models"]} for m in ms):
+                return app._err("仅支持智谱 GLM-4.5-Flash；可按需配置 GLM-4.7-Flash 后备")
+            cfg["models"] = list(dict.fromkeys(ms))
     if body.get("clear_key"):
         cfg["api_key"] = ""
 
@@ -4518,7 +4520,7 @@ def h_POST_api_admin_ai_test(app, ctx):
     results = []
     cfg = ai.load_config()
     for prov in targets:
-        if prov in ("claude", "gpt") or prov in ai.RELAY_PENDING_MODELS:
+        if prov in ai.PAID_PROVIDERS:
             pc = ai.paid_provider_config(cfg, prov)
             ok = bool(cfg.get("enabled") and pc["key"] and pc["url"])
             ok, out, meta = ai._ask_paid(cfg, prov, [{"role": "user", "content": "Reply with: OK"}],
@@ -4538,16 +4540,16 @@ def h_POST_api_admin_ai_test(app, ctx):
                             "fallback": bool(meta and not matches),
                             "ms": (meta or {}).get("ms")})
             continue
-        # GLM 与 DeepSeek 保留旧连通性测试；只记录本次测试，不计入用户日额度。
-        ok, out, meta = ai.summarize(
-            "测试", "这是一条连通性测试。请用一句话说明你收到了这条消息。",
-            api_key=(body.get("api_key") or None) if prov == "glm" else None, provider=prov)
+        pc = ai.paid_provider_config(cfg, prov) or {"model": (cfg.get("models") or ["glm-4.5-flash"])[0]}
+        ok, out, meta = ai.ask_msgs([{"role": "user", "content": "Reply with: OK"}], api_key=(body.get("api_key") or "").strip() or cfg.get("api_key") or "", provider=prov, retries=0, max_tokens=64, temperature=0.2)
+        if ok and meta and (meta.get("fallback_from") or meta.get("provider") != prov):
+            ok, out = False, "测试请求实际回退到其他模型"
         results.append({
             "provider": prov,
             "ok": bool(ok),
             "reply": out if ok else "",
             "error": "" if ok else str(out or "测试失败"),
-            "model": (meta or {}).get("model", ""),
+            "model": (meta or {}).get("model", ""), "requestedModel": pc["model"],
             "ms": (meta or {}).get("ms"),
         })
 
@@ -5403,9 +5405,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
         wanted = want.strip().lower()
-        if wanted in ("deepseek", "claude", "gpt") and not ai.is_configured(wanted):
+        if wanted in ai.PAID_PROVIDERS and not ai.is_configured(wanted):
             return "glm"
-        if wanted in ("deepseek", "claude", "gpt"):
+        if wanted in ai.PAID_PROVIDERS:
             ok, _why = billing.can_chat_provider(u.get("id"), wanted)
             if not ok:
                 return "glm"
@@ -5438,7 +5440,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ai.load_config().get("default_provider") or "glm")
         if ai.is_configured(provider):
             return True, ""
-        if provider in ("deepseek", "claude", "gpt"):
+        if provider in ai.PAID_PROVIDERS:
             return False, ("站长还没有配置 %s 的 Key。可以先切到免费的「GLM 云端」继续用。" % PROVIDER_LABELS[provider])
         return False, "还没有配置智谱 API Key，请站长在后台「AI 设置」里填写"
 
