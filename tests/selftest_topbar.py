@@ -140,8 +140,8 @@ check("更多菜单的 AI/后台入口由顶栏提供",
 print("\n--- F2. 下滑时切换轻量快捷胶囊，保留触控和登录态 ---")
 check("通栏和快捷入口分开，不克隆导航按钮", 'id="topbarDock"' in HTML and 'dock-logged' in HTML and 'class="dock-logo"' in HTML)
 _dock_css = _topbar_css[_topbar_css.index('/* 顶栏：页首'):]
-check("浮层固定在顶部中央并保持透明不挡操作", 'position:fixed; z-index:45; left:50%' in _dock_css and 'opacity:0; pointer-events:none' in _dock_css)
-check("下滑态改为可见并可通过原生 CSS 过渡", 'topbar-docked' in _dock_css and 'opacity:1; pointer-events:auto' in _dock_css and 'transition:opacity' in _dock_css and 'transform' in _dock_css)
+check("浮层在页首隐藏，不占用原通栏的触控", 'position:fixed; z-index:45; left:50%' in _dock_css and 'display:none' in _dock_css)
+check("下滑态改用原生动画滑入，不依赖透明点击层", 'topbar-docked' in _dock_css and '@keyframes topbarDockEnter' in _dock_css and 'display:flex; animation:topbarDockEnter' in _dock_css and 'transform:translate(-50%,-6px)' in _dock_css)
 check("触控区域、键盘名称和减动效", 'width:29px; height:29px' in _dock_css and 'prefers-reduced-motion:reduce' in _dock_css and all(f'data-open="{x}"' in HTML for x in ('inbox','ai','more','logout','login')))
 check("首页回到顶部，不拦截页面滚轮", 'Math.max(0, window.scrollY) > 160' in HTML and 'passive: true' in HTML and "addEventListener('click', e =>" in HTML)
 check("切换视图收起，菜单由原处理器负责实际动作", "function show(v) {" in HTML and "topbar-docked" in HTML[HTML.index('function show(v) {'):HTML.index('function show(v) {')+700] and "button.click()" in HTML[HTML.index('function initTopbarDock()'):HTML.index('function renderUserBox()')])
