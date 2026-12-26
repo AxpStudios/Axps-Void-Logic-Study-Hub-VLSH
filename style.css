@@ -5948,3 +5948,20 @@ body.ui-dark .chat-msg-file { background: rgba(124,92,255,.18); border-color: rg
   .chat-attach-btn { min-height: 44px; }
   .chat-attach-del { width: 40px; height: 40px; }
 }
+
+
+/* 顶栏：页首保持完整通栏，滚动后叠加轻量快捷胶囊。 */
+header.topbar .topbar-dock { display:none; align-items:center; gap:5px; box-sizing:border-box; height:46px; padding:0 8px; position:fixed; z-index:45; left:50%; top:12px; transform:translate(-50%,-3px) scale(.94); opacity:0; pointer-events:none; border:1px solid rgba(160,174,202,.4); border-radius:999px; background:rgba(252,253,255,.97); box-shadow:0 1px 0 #fff inset, 0 6px 18px -8px rgba(32,46,85,.33); color:#24324b; transition:opacity .24s ease, transform .26s cubic-bezier(.22,.75,.24,1); }
+body.ui-dark header.topbar .topbar-dock {background:rgba(25,33,52,.97); color:#e7efff; border-color:rgba(151,167,207,.30);}
+header.topbar.topbar-docked .topbar-dock, body.topbar-docked header.topbar .topbar-dock {opacity:1; pointer-events:auto; transform:translate(-50%,0) scale(1);}
+.topbar-dock .dock-logo { width:29px; height:29px; flex:0 0 auto; border-radius:9px; display:grid; place-items:center; color:#fff; background:linear-gradient(145deg,#514296,#2a2654); font:700 20px/1 system-ui; text-decoration:none; }
+.topbar-dock .dock-space { width:16px; flex:0 0 auto; }
+.topbar-dock .dock-btn {width:29px; height:29px; padding:0; margin:0; border:0; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:inherit; background:transparent; cursor:pointer; box-shadow:none !important; flex:0 0 auto;}
+.topbar-dock svg {width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; margin:0;}
+.topbar-dock [data-open="ai"] {color:#8652d7; background:rgba(142,101,234,.075);}
+.topbar-dock .dock-btn:hover {background:rgba(125,144,190,.15);}
+.topbar-dock [data-open="login"] {height:30px; white-space:nowrap; padding:5px 10px; font-size:12px; box-shadow:none !important;}
+.body[data-layout="phone"] header.topbar .topbar-dock {gap:2px; padding:0 6px; max-width:calc(100vw - 18px);}
+body:not(.topbar-user-login) .topbar-dock [data-open="login"] {display:none;}
+body .topbar-dock .dock-btn[hidden] {display:inline-flex;}
+@media (prefers-reduced-motion:reduce) {header.topbar .topbar-dock {transition:none;}}

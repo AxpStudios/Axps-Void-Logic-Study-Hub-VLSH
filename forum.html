@@ -33,6 +33,15 @@
 <div id="app">
   <header class="topbar">
     <span class="topbar-surface" aria-hidden="true"></span>
+    <nav class="topbar-dock" id="topbarDock" aria-label="快捷导航" aria-hidden="true">
+      <a href="#home" data-go="home" class="dock-logo" aria-label="回到首页">V</a>
+      <span class="dock-space"></span>
+      <button type="button" class="dock-btn" data-open="inbox" aria-label="信箱" title="信箱"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></button>
+      <button type="button" class="dock-btn" data-open="ai" aria-label="AI Pro+ 工具箱" title="AI Pro+"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 3 2.5 6.5L20 12l-6.5 2.5L11 21l-2.5-6.5L2 12l6.5-2.5Z"/></svg></button>
+      <button type="button" class="dock-btn" data-open="more" aria-label="更多" title="更多" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
+      <button type="button" class="dock-btn" data-open="logout" aria-label="退出" title="退出"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M7 12h11"/></svg></button>
+      <button type="button" class="btn btn-sm" data-open="login">登录 / 注册</button>
+    </nav>
     <div class="logo" id="logoHome">
       <img class="mark" src="/assets/icon-logo.png?v=3" alt="Axp's Void Logic Study Hub" width="42" height="42">
       <div class="logo-copy">
@@ -2430,6 +2439,9 @@ vague | adj. 模糊的"></textarea>
 
   // ---------------------------------------------------------------- views
   function show(v) {
+    document.body.classList.remove('topbar-docked');
+    document.querySelector('header.topbar')?.classList.remove('topbar-docked');
+    closeMoreMenu();
     ['auth', 'forgot', 'list', 'post', 'compose', 'keygate', 'admin', 'tutor',
      'profile', 'settings', 'ai365', 'inbox', 'checkin', 'tasks',
      'shop', 'memory', 'graph', 'code', 'learning', 'insights',
@@ -2466,8 +2478,37 @@ vague | adj. 模糊的"></textarea>
   }
 
   // ---------------------------------------------------------------- user box
+  function initTopbarDock() {
+    const dock = document.getElementById('topbarDock'); if (!dock) return;
+    dock.addEventListener('click', e => {
+      const target = e.target.closest('[data-go],[data-open]'); if (!target) return;
+      if (target.dataset.go) { e.preventDefault(); show(state.me ? 'list' : 'auth'); scrollTo(0,0); return; }
+      if (!state.me) {
+        show('auth');
+        if (target.dataset.open === 'login' || target.dataset.open === 'ai') document.getElementById('authName')?.focus();
+        return;
+      }
+      // 复用原顶栏的处理逻辑；更多菜单在这里定位到胶囊右侧。
+      const original = ({ inbox: 'btnBell', ai: 'btnTutor', more: 'btnMore', logout: 'btnLogout' })[target.dataset.open];
+      const button = original ? document.getElementById(original) : null;
+      if (button) button.click();
+      if (moreMenuEl) {
+        const rect = moreMenuEl.getBoundingClientRect();
+        const right = dock.getBoundingClientRect().right;
+        moreMenuEl.style.left = Math.max(8, Math.min(innerWidth - rect.width - 8, right - rect.width)) + 'px';
+        moreMenuEl.style.top = '70px';
+      }
+    });
+  }
+
   function renderUserBox() {
     const box = $('userbox');
+    const dock = $('topbarDock'), dockLogged = !!state.me;
+    if (dock) {
+      dock.classList.toggle('dock-logged', dockLogged);
+      const loginButton = dock.querySelector('[data-open="login"]');
+      if (loginButton) loginButton.hidden = dockLogged;
+    }
     if (!state.me) {
       box.innerHTML = '<button class="btn btn-sm" id="btnGoLogin">登录 / 注册</button>';
       $('btnGoLogin').onclick = () => show('auth');
@@ -3470,7 +3511,14 @@ vague | adj. 模糊的"></textarea>
   let readProgressEl = null;
   let toTopEl = null;
 
+  function updateTopbar() {
+    const docked = Math.max(0, window.scrollY) > 160;
+    document.body.classList.toggle('topbar-docked', docked);
+    document.querySelector('header.topbar')?.classList.toggle('topbar-docked', docked);
+  }
+
   function updateScrollUI() {
+    updateTopbar();
     const y = window.scrollY || document.documentElement.scrollTop || 0;
     const h = document.documentElement.scrollHeight - window.innerHeight;
 
@@ -12420,6 +12468,8 @@ async function openShop() {
     document.documentElement.dataset.quality = String(pickQuality());
     bind();
     initScrollUI();
+    updateTopbar();
+    initTopbarDock();
     initShortcuts();
     setAuthMode('login');
     renderUserBox();

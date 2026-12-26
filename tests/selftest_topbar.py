@@ -137,38 +137,14 @@ check("窄屏保留 AI Pro+ 顶栏入口", 'body[data-layout="phone"] #btnTutor 
 check("更多菜单的 AI/后台入口由顶栏提供",
       "role=\"menuitem\"" in HTML and "id=\"btnTutor\"" in HTML)
 
-print("\n--- F2. 滚动时变为居中浮栏 ---")
-_expanded_nav = re.search(r'(?m)^header\.topbar \{([^}]*)\}', _topbar_css)
-_surface = _expanded_nav.group(0) if _expanded_nav else ''
-check("页首通栏，滚离后胶囊浮在顶部，不拦截滚动", 'body::after {' in _topbar_css
-      and 'position: fixed;' in _surface and 'left: 0; right: 0;' in _surface
-      and all(x not in css_block(_surface, 120).replace(_surface, '', 1) for x in ('position: sticky;', 'left: 50%;')))
-check("平时通栏，滚离页首后切换成居中圆角胶囊", 'body.is-topbar-compact header.topbar {' in _topbar_css
-      and 'width: max-content;' in css_block('body.is-topbar-compact header.topbar {', 360)
-      and 'margin-inline: auto;' in css_block('body.is-topbar-compact header.topbar {', 360)
-      and '--topbar-shape' not in _topbar_css and '--topbar-inbound' not in _topbar_css, _surface[:240])
-check("系统减动效时关闭顶栏过渡", '@media (prefers-reduced-motion: reduce) {' in _topbar_css
-      and 'body:is(.ui-reduce, .is-topbar-resetting) header.topbar,' in _topbar_css
-      and 'body:is(.ui-reduce, .is-topbar-resetting) header.topbar * { transition: none !important; animation: none !important; }' in _topbar_css)
-_scroll_js = HTML[HTML.index('(function topbarScroll() {'):]
-_scroll_js = _scroll_js[:_scroll_js.index('    })();')]
-check("滚动立即收敛，回顶恢复宽栏，不用速度或滚动位置抢坐标", 'const y = Math.max(0, window.scrollY);' in _scroll_js
-      and 'const dockPoint = (enter) =>' in _scroll_js
-      and 'parked = y > dockPoint(parked);' in _scroll_js
-      and "document.body.classList.toggle('is-topbar-compact', parked);" in _scroll_js
-      and 'window.scrollTo(' not in _scroll_js)
-check("通栏与浮栏之间由原生 CSS 过渡，而不是逐帧设置内联几何",
-      'var(--topbar-shape' not in _topbar_css and 'var(--topbar-inbound' not in _topbar_css
-      and 'header.style.' not in _scroll_js and '.animate(' not in _scroll_js)
-check("宽度过渡覆盖左右居中与圆角，支持系统减动效", all(n in (_expanded_nav.group(1) if _expanded_nav else '') for n in
-      ('transition: top ', 'width .34s ', 'padding .34s ', 'border-radius .34s '))
-      and 'const reduced = window.matchMedia(' in _scroll_js
-      and "document.body.classList.add('is-topbar-resetting');" in _scroll_js
-      and "document.body.classList.remove('is-topbar-resetting')" in _scroll_js
-      and 'typeof worker' not in _scroll_js)
-check("浏览器的焦点、尺寸和系统减动效变化也会刷新顶栏状态", "window.addEventListener('focus', wake" in _scroll_js
-      and "window.addEventListener('resize', wake" in _scroll_js
-      and "reduced.matches || document.body.classList.contains('ui-reduce')" in _scroll_js)
+print("\n--- F2. 下滑时切换轻量快捷胶囊，保留触控和登录态 ---")
+check("通栏和快捷入口分开，不克隆导航按钮", 'id="topbarDock"' in HTML and 'dock-logged' in HTML and 'class="dock-logo"' in HTML)
+_dock_css = _topbar_css[_topbar_css.index('/* 顶栏：页首'):]
+check("浮层固定在顶部中央并保持透明不挡操作", 'position:fixed; z-index:45; left:50%' in _dock_css and 'opacity:0; pointer-events:none' in _dock_css)
+check("下滑态改为可见并可通过原生 CSS 过渡", 'topbar-docked' in _dock_css and 'opacity:1; pointer-events:auto' in _dock_css and 'transition:opacity' in _dock_css and 'transform' in _dock_css)
+check("触控区域、键盘名称和减动效", 'width:29px; height:29px' in _dock_css and 'prefers-reduced-motion:reduce' in _dock_css and all(f'data-open="{x}"' in HTML for x in ('inbox','ai','more','logout','login')))
+check("首页回到顶部，不拦截页面滚轮", 'Math.max(0, window.scrollY) > 160' in HTML and 'passive: true' in HTML and "addEventListener('click', e =>" in HTML)
+check("切换视图收起，菜单由原处理器负责实际动作", "function show(v) {" in HTML and "topbar-docked" in HTML[HTML.index('function show(v) {'):HTML.index('function show(v) {')+700] and "button.click()" in HTML[HTML.index('function initTopbarDock()'):HTML.index('function renderUserBox()')])
 
 print("\n--- F3. 手机端菜单可点击并可用键盘操作 ---")
 check("更多菜单声明 menu 角色", "el.setAttribute('role', 'menu');" in HTML)
