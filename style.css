@@ -5961,6 +5961,8 @@ body.ui-dark header.topbar .topbar-dock {background:rgba(25,33,52,.97); color:#e
 .topbar-dock [data-open="ai"] {color:#8652d7; background:rgba(142,101,234,.075);}
 .topbar-dock .dock-btn:hover {background:rgba(125,144,190,.15);}
 .topbar-dock [data-open="login"] {height:30px; white-space:nowrap; padding:5px 10px; font-size:12px; box-shadow:none !important;}
+/* 组件 .btn 声明了 display，浏览器的 hidden 默认样式不会生效；登录后必须真正移除入口。 */
+.topbar-dock [data-open="login"][hidden] { display:none !important; }
 .body[data-layout="phone"] header.topbar .topbar-dock {gap:2px; padding:0 6px; max-width:calc(100vw - 18px);}
 @media (prefers-reduced-motion:reduce) {body.topbar-docked header.topbar .topbar-dock {animation:none;}}
 /* 所有断点与安全区均保留通栏下方至少 12px 的起读间隙。 */
