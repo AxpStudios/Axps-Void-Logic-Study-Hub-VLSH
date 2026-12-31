@@ -33,11 +33,9 @@ DAILY_CHAT_LIMIT = 30
 # 一次搜索会把 prompt 涨到几千 tokens，不限次会把 5000 额度瞬间烧光。
 DAILY_SEARCH_LIMIT = 10
 
-# Claude / GPT 累计金额须严格大于 50；沿用相同日 token 与对话轮数上限。
-PREMIUM_MIN_SPONSOR = 50.0
+# 仅赞助解锁 DeepSeek；沿用日 token 与对话轮数上限（站长不限）。
 # 待 8341 开通的名单仅用于显示状态及额度规则；切换/配置入口必须校验已配置的模型。
-PREMIUM_PROVIDERS = ("claude", "gpt", "kimi-k3", "kimi-k2.5", "glm-5.3",
-                     "glm-4.7-flash", "qwen3.8-max", "minimax-m3", "doubao-seed-2.1-pro")
+PREMIUM_PROVIDERS = ("deepseek",)
 PROVIDER_CAPS = {pid: {"id": pid, "daily_chat": DAILY_CHAT_LIMIT,
                        "daily_tokens": DAILY_TOKEN_LIMIT} for pid in PREMIUM_PROVIDERS}
 
@@ -152,25 +150,21 @@ def sponsor_amount(uid):
 
 
 def unlock_for(uid, provider="deepseek"):
-    """按后端判断赞助档；站长/管理员例外，新档须累计金额严格大于 50。"""
+    """GLM 免费；DeepSeek 任意正赞助或站长解锁，其余后端不支持。"""
     provider = (provider or "glm").strip().lower()
     if provider == "glm" or is_owner(uid):
         return True, ""
-    amount = sponsor_amount(uid)
     if provider == "deepseek":
-        return (True, "") if amount > 0 else (False, "DeepSeek 需要先赞助，金额随意")
-    if provider in PREMIUM_PROVIDERS:
-        if amount > PREMIUM_MIN_SPONSOR:
-            return True, ""
-        return False, "%s 需要累计赞助超过 ¥%.0f（当前 ¥%.2f）" % (
-            (provider.capitalize()), PREMIUM_MIN_SPONSOR, amount)
-    return False, "未知的 AI 后端"
+        return (True, "") if sponsor_amount(uid) > 0 else (False, "DeepSeek 需要先赞助，金额随意")
+    return False, "不支持的 AI 后端"
 
 
 def can_chat_provider(uid, provider="deepseek"):
-    """所有付费档共用每日 30 轮与 5000 tokens；轮数仅约束聊天。"""
+    """DeepSeek 共用每日 30 轮与 5000 tokens；轮数仅约束聊天。"""
     provider = (provider or "glm").strip().lower()
-    if provider not in PREMIUM_PROVIDERS and provider != "deepseek":
+    if provider not in ("glm", "deepseek"):
+        return False, "不支持的 AI 后端"
+    if provider == "glm":
         return True, ""
     ok, why = unlock_for(uid, provider)
     if not ok or is_owner(uid):
@@ -183,12 +177,12 @@ def can_chat_provider(uid, provider="deepseek"):
 
 
 def provider_for_user(uid, want):
-    """得到用户的选择提示；用于订阅页展示对应的解锁/额度原因。"""
+    """仅两家模型；未知或限额用尽时返回 GLM 的说明。"""
     want = (want or "glm").strip().lower()
-    if want in PREMIUM_PROVIDERS or want == "deepseek":
-        ok, why = can_chat_provider(uid, want)
-        return want, (None if ok else why)
-    return "glm", None
+    if want not in ("glm", "deepseek"):
+        return "glm", None
+    ok, why = can_chat_provider(uid, want)
+    return want, (None if ok else why)
 
 
 def grant(uid, amount=1.0, note=""):
@@ -602,8 +596,6 @@ def usage_summary(uid):
         "paid": active,
         "owner": owner,
         "sponsor": sponsor,
-        "premium_unlocked": owner or sponsor > PREMIUM_MIN_SPONSOR,
-        "premium_min_sponsor": PREMIUM_MIN_SPONSOR,
         "provider_caps": dict(PROVIDER_CAPS),
         "today": today_u,
         # 今天的 token 额度（站长不限）
@@ -622,7 +614,7 @@ def usage_summary(uid):
         "search_limit": DAILY_SEARCH_LIMIT,
         "search_remaining": search_remaining(uid),
         "search_exhausted": active and not owner and is_search_limit_hit(uid),
-        "free_model": "glm-4-flash",
+        "free_model": "glm-4.7-flash",
         "paid_model": "deepseek-flash",
         "free_rate_max": FREE_RATE_MAX,
         "free_rate_window": FREE_RATE_WINDOW,

@@ -231,8 +231,7 @@ def save_image(raw):
     return name, None
 
 
-PROVIDER_LABELS = {"glm": "GLM", "deepseek": "DeepSeek", "claude": "Claude", "gpt": "GPT"}
-PROVIDER_LABELS.update(ai.MODEL_DISPLAY)
+PROVIDER_LABELS = ai.MODEL_DISPLAY
 
 def _apply_provider_entitlements(provs, u):
     """密钥可用性是配置状态，用户能否调用另由服务端判定。"""
@@ -252,7 +251,7 @@ def _apply_provider_entitlements(provs, u):
         ok, why = billing.can_chat_provider(u.get("id"), pid)
         if not ok:
             p["available"] = False
-            p["reason"] = "quota" if billing.unlock_for(u.get("id"), pid)[0] else "paid"
+            p["reason"] = "quota" if pid == "deepseek" and billing.unlock_for(u.get("id"), pid)[0] else "paid"
             p["reasonText"] = why
     return provs
 
@@ -264,30 +263,13 @@ def _has_chat_images(atts):
 def _vision_route(app, u, atts, ws_on=False, want=None):
     """返回 (provider_for_messages, use_images, note)。
 
-    图片走视觉模型：默认 DeepSeek deepseek-flash（原生多模态），需站长配置 DeepSeek Key，
-    且用户有付费/站长资格（与正常 DeepSeek 权限一致）；否则若配置了 GLM 视觉模型则用它，
-    再否则不发送 image_url 块，避免把图片块发给纯文本 GLM 导致 1210。
+    只有 DeepSeek V4.1-Flash 原生支持图片；GLM 文本模型不接收图片块。
     """
     if not _has_chat_images(atts):
         return want, False, ""
-    cfg = ai.load_config()
-    vp = (cfg.get("vision_provider") or "deepseek").strip().lower()
-    if ws_on or want == "deepseek" or vp == "deepseek":
-        # 与普通 DeepSeek 开关同样的付费权限；免费用户若没有 DeepSeek 权限，尝试 GLM 视觉模型
-        can_ds = bool(ai.is_configured("deepseek")) and bool(billing.is_active(u.get("id")))
-        if can_ds:
-            ok_ds, why_ds = billing.can_chat_provider(u.get("id"), "deepseek")
-            if ok_ds:
-                return "deepseek", True, ""
-        gm = (cfg.get("glm_vision_model") or "").strip()
-        if gm and ai.is_configured("glm"):
-            return "glm_vision", True, "图片已交给 GLM 视觉模型识别"
-        return "glm", False, "当前账号/模型不能使用 DeepSeek 视觉（需赞助或站长且今日额度可用）；请用文字描述图片，或联系站长配置 GLM 视觉模型"
-    # 显式选择了 GLM 视觉
-    gm = (cfg.get("glm_vision_model") or "").strip()
-    if gm:
-        return "glm_vision", True, "图片已交给 GLM 视觉模型识别"
-    return want, False, "当前 GLM 文本模型不支持图片识别；请在后台配置 GLM 视觉模型（如 glm-4.6v-flash），或使用 DeepSeek 视觉"
+    if want == "deepseek" and u and ai.is_configured("deepseek") and ai.is_configured(app._chat_provider(u, web_search=ws_on)):
+        return "deepseek", True, ""
+    return "glm", False, "当前选用的模型不支持图片识别；请切换带视觉的 DeepSeek V4.1-Flash，或补充文字描述"
 
 
 def _chat_attachments(body, u, upload_dir=None):
@@ -1954,10 +1936,12 @@ def h_GET_api_ai_status(app, ctx):
     cfg = ai.load_config()
     u = app._user()
     # 用户的个人偏好，没登录就用全局默认
-    mine = ""
-    if u:
-        mine = _settings_str(u, "ai_provider")
-    default = cfg.get("default_provider") or "glm"
+    default = cfg.get("default_provider")
+    mine = _settings_str(u, "ai_provider") if u else ""
+    if mine not in ai.MODEL_DISPLAY:
+        mine = default if default in ai.MODEL_DISPLAY else "glm"
+    if default not in ai.MODEL_DISPLAY:
+        default = "glm"
 
     # 给每个后端叠上「这个用户当前能不能用」的判断。
     # 站长填了 key 不等于这个用户能用 —— DeepSeek 还要看月租和当日额度。
@@ -1974,8 +1958,7 @@ def h_GET_api_ai_status(app, ctx):
         default_provider=default,
         my_provider=mine or default,
         inherited=not bool(mine),
-        vision_provider=cfg.get("vision_provider") or "deepseek",
-        glm_vision_model=cfg.get("glm_vision_model") or "",
+        vision_provider="deepseek",
         providers=provs,
     )
 
@@ -1986,7 +1969,9 @@ def h_GET_api_me_ai_provider(app, ctx):
     u = app._need_user()
     if not u:
         return None
-    mine = _settings_str(u, "ai_provider")
+    mine = (_settings_str(u, "ai_provider") or "").strip().lower()
+    if mine not in ai.MODEL_DISPLAY:
+        mine = ""
     default = ai.load_config().get("default_provider") or "glm"
     provs = ai.list_providers()
     _apply_provider_entitlements(provs, u)
@@ -2852,7 +2837,7 @@ def h_POST_api_me_ai_provider(app, ctx):
     if not u:
         return None
     want = (body.get("provider") or "").strip().lower()
-    if want not in ("", "glm") + tuple(ai.PAID_PROVIDERS):
+    if want not in ("",) + tuple(ai.MODEL_DISPLAY):
         return app._err("不支持的 AI 后端")
     if want and want != "glm" and not ai.is_configured(want):
         return app._err("该引擎未配置，请联系站长", 503)
@@ -3697,10 +3682,10 @@ def h_POST_api_chat_send(app, ctx):
         return app._err(out or "AI 回复失败", 502)
     app._ai_record(u, meta, skip_tokens=ws_on)
     # 成功用掉一轮：只记「真的问到 DeepSeek 了」的那种
-    if (meta or {}).get("provider") in ai.PAID_PROVIDERS:
+    if (meta or {}).get("provider") == "deepseek":
         billing.add_chat_turn(u.get("id"))
     # 用掉一次联网搜索
-    if ws_on and (meta or {}).get("provider") in ("deepseek", "claude", "gpt"):
+    if ws_on and (meta or {}).get("provider") == "deepseek":
         billing.add_search(u.get("id"))
 
     mid = "m_" + secrets.token_hex(8)
@@ -3867,7 +3852,7 @@ def h_POST_api_chat_stream(app, ctx):
             title = base[:24] + ("…" if len(base) > 24 else "")
         db_mod.touch_session(sid, title or None)
         # 真的问到 DeepSeek 了才记一轮（降级到 glm 的不算）
-        if provider_used in ai.PAID_PROVIDERS:
+        if provider_used == "deepseek":
             billing.add_chat_turn(u.get("id"))
         # 用掉一次联网搜索
         if ws_on and provider_used == "deepseek":
@@ -4372,53 +4357,10 @@ def h_POST_api_admin_ai(app, ctx):
     if a["role"] != "owner":
         return app._err("只有站长可以修改 AI 设置", 403)
     cfg = ai.load_config()
-    api_key = body.get("ai_api_key")
-    if api_key is not None:
-        api_key = api_key.strip() if isinstance(api_key, str) else ""
-        if api_key and (len(api_key) > 512 or len(api_key) < 8 or any(ord(c) < 33 or ord(c) > 126 for c in api_key)):
-            return app._err("第三方渠道 Key 格式不对，请粘贴不含空白的密钥")
-        if api_key:
-            cfg["ai_api_key"] = api_key
-    relay_key = body.get("relay_api_key")
-    claude_key = body.get("claude_api_key")
-    for value in (relay_key, claude_key):
-        if value is not None and (not isinstance(value, str) or (value.strip() and (len(value.strip()) > 512 or len(value.strip()) < 8 or not all(33 <= ord(c) < 127 for c in value.strip())))):
-            return app._err("LMU Key 格式不对，请粘贴完整密钥")
-    if isinstance(relay_key, str) and relay_key.strip():
-        cfg["relay_api_key"] = relay_key.strip()
-    if isinstance(claude_key, str) and claude_key.strip():
-        cfg["claude_api_key"] = claude_key.strip()
-    for k in ("claude_model", "gpt_model"):
-        if k not in body:
-            continue
-        v = body.get(k)
-        if isinstance(v, str) and v.strip() in ai.RELAY_ALLOWED_MODELS:
-            cfg[k] = v.strip()
-        else:
-            return app._err("仅支持已验证可用的 Claude / GPT 渠道模型")
-    for k in ("claude_base_url", "gpt_base_url", "relay_base_url"):
-        if k not in body:
-            continue
-        v = body.get(k)
-        valid_urls = ("", ai.DEFAULT_CONFIG[k], ai.LMU_BASE_URL, ai.LMU_BASE_URL + "/models")
-        if not isinstance(v, str) or v not in valid_urls:
-            return app._err("第三方接口地址仅允许 LMU 的已审批地址")
-        if v:
-            if k == "relay_base_url":
-                cfg[k] = ai.LMU_BASE_URL + "/models"
-            elif k == "claude_base_url":
-                cfg[k] = ai.DEFAULT_CONFIG[k]
-            else:
-                cfg[k] = ai.LMU_BASE_URL
     for k, default in (("ds_base_url", ai.DEFAULT_CONFIG["ds_base_url"]), ("ds_model", ai.DEFAULT_CONFIG["ds_model"])):
         v = body.get(k)
         if v is not None and (not isinstance(v, str) or v.strip() != default):
             return app._err("DeepSeek 地址或模型已固定，不支持仅修改该字段绕过校验")
-    if "ai_timeout" in body:
-        try:
-            cfg["ai_timeout"] = max(10, min(int(body["ai_timeout"]), 600))
-        except (TypeError, ValueError):
-            pass
     key = (body.get("api_key") or "").strip()
     if key:
         # 肉眼校验：智谱 key 是一长串，不含空格，形如 id.secret 或 32 位 hex
@@ -4429,30 +4371,22 @@ def h_POST_api_admin_ai(app, ctx):
         cfg["api_key"] = key
     if "enabled" in body:
         cfg["enabled"] = bool(body["enabled"])
-    if "glm_vision_model" in body:
-        gm = str(body.get("glm_vision_model") or "").strip()
-        if len(gm) > 60 or any(c.isspace() for c in gm):
-            return app._err("GLM 视觉模型名格式不对")
-        cfg["glm_vision_model"] = gm
-    if "vision_provider" in body:
-        vp = str(body.get("vision_provider") or "").strip().lower()
-        if vp not in ("deepseek", "glm"):
-            return app._err("视觉提供方只能是 deepseek 或 glm")
-        cfg["vision_provider"] = vp
     if body.get("models"):
         ms = body["models"]
         if isinstance(ms, str):
             ms = [m.strip() for m in ms.split(",") if m.strip()]
         if ms:
-            if any(m not in {"glm-4.7-flash", *ai.DEFAULT_CONFIG["models"]} for m in ms):
+            if ms != ["glm-4.7-flash"]:
                 return app._err("仅支持智谱 GLM-4.7-Flash")
-            cfg["models"] = list(dict.fromkeys(ms))
+            cfg["models"] = ["glm-4.7-flash"]
     if body.get("clear_key"):
         cfg["api_key"] = ""
 
     # ---- 后端相关配置
-    dp = (body.get("default_provider") or "").strip().lower()
-    if dp in ("glm", "deepseek") and ai.is_configured(dp):
+    if "default_provider" in body:
+        dp = body.get("default_provider")
+        if dp not in ai.MODEL_DISPLAY or not ai.is_configured(dp):
+            return app._err("默认模型只能是已配置的 GLM 或 DeepSeek")
         cfg["default_provider"] = dp
     # DeepSeek 官方端点与模型固定；后台可写独立 Key。
     ds_key = body.get("ds_api_key")
@@ -4466,12 +4400,6 @@ def h_POST_api_admin_ai(app, ctx):
     cfg["ds_base_url"] = ai.DEFAULT_CONFIG["ds_base_url"]
     if body.get("clear_ds_key"):
         cfg["ds_api_key"] = ""
-    if body.get("clear_ai_api_key"):
-        cfg["ai_api_key"] = ""
-    if body.get("clear_relay_api_key"):
-        cfg["relay_api_key"] = ""
-    if body.get("clear_claude_api_key"):
-        cfg["claude_api_key"] = ""
     if "ds_timeout" in body:
         try:
             cfg["ds_timeout"] = max(10, min(int(body["ds_timeout"]), 600))
@@ -4479,10 +4407,9 @@ def h_POST_api_admin_ai(app, ctx):
             pass
 
     ai.save_config(cfg)
-    print("   [ai] 站长更新了 AI 设置（智谱=%s, DeepSeek=%s, Claude=%s, GPT=%s, 默认后端=%s, 启用=%s）"
+    print("   [ai] 站长更新了 AI 设置（智谱=%s, DeepSeek=%s, 默认后端=%s, 启用=%s）"
           % (bool((cfg.get("api_key") or "").strip()),
              bool((cfg.get("ds_api_key") or "").strip()),
-             bool(ai.is_configured("claude")), bool(ai.is_configured("gpt")),
              cfg.get("default_provider"), cfg.get("enabled")), flush=True)
     return app._ok(configured=ai.is_configured(
                         (cfg.get("default_provider") or "glm")),
@@ -4490,8 +4417,6 @@ def h_POST_api_admin_ai(app, ctx):
                     models=cfg.get("models"),
                     keyHint=ai.mask_key(cfg.get("api_key")),
                     dsKeyHint=ai.mask_key(cfg.get("ds_api_key")),
-                    claudeKeyHint=ai.mask_key(cfg.get("claude_api_key")),
-                    aiKeyHint=ai.mask_key(cfg.get("relay_api_key")),
                     ds_model=cfg.get("ds_model"),
                     default_provider=cfg.get("default_provider"),
                     providers=ai.list_providers())
@@ -4506,7 +4431,7 @@ def h_POST_api_admin_ai_test(app, ctx):
         return app._err("只有站长可以测试 AI 设置", 403)
     # 允许测试指定的后端；不指定就测所有可用后端
     want = (body.get("provider") or "").strip().lower()
-    if want in ("glm",) + tuple(ai.PAID_PROVIDERS):
+    if want in ai.MODEL_DISPLAY:
         targets = [want]
     elif want:
         return app._err("未知的测试后端")
@@ -4523,8 +4448,8 @@ def h_POST_api_admin_ai_test(app, ctx):
         if prov in ai.PAID_PROVIDERS:
             pc = ai.paid_provider_config(cfg, prov)
             ok = bool(cfg.get("enabled") and pc["key"] and pc["url"])
-            ok, out, meta = ai._ask_paid(cfg, prov, [{"role": "user", "content": "Reply with: OK"}],
-                                         pc["key"], 0, 64, 0.2) if ok else (False, "未配置该渠道 Key 或所选接口不支持", None)
+            ok, out, meta = ai._ask_deepseek(cfg, [{"role": "user", "content": "Reply with: OK"}],
+                                             pc["key"], 0, 64, 0.2) if ok else (False, "未配置 DeepSeek Key", None)
             req_model = pc["model"]
             actual_model = (meta or {}).get("model") or ""
             matches = bool(actual_model.strip().lower() == req_model.strip().lower())
@@ -5380,7 +5305,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return ""
         want = (_settings_str(u, "ai_provider") or
                 ai.load_config().get("default_provider") or "glm").strip().lower()
-        if want not in ("deepseek", "claude", "gpt") or not ai.is_configured(want):
+        if want != "deepseek" or not ai.is_configured(want):
             return "glm"
         if not billing.is_owner(u.get("id")) and billing.is_quota_exhausted(u.get("id")):
             return "glm"
@@ -5399,19 +5324,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not u:
             return ""
         if web_search:
-            if (billing.is_owner(u.get("id")) or billing.is_active(u.get("id"))) and ai.is_configured("deepseek"):
-                return "deepseek"
-            return "glm"
+            return self._ai_provider(u)
         want = _settings_str(u, "ai_provider")
         want = want or (ai.load_config().get("default_provider") or "glm")
         wanted = want.strip().lower()
         if wanted in ai.PAID_PROVIDERS and not ai.is_configured(wanted):
             return "glm"
-        if wanted in ai.PAID_PROVIDERS:
-            ok, _why = billing.can_chat_provider(u.get("id"), wanted)
-            if not ok:
-                return "glm"
-        return self._ai_provider(u)
+        ok, _why = billing.can_chat_provider(u.get("id"), wanted)
+        return wanted if ok and ai.is_configured(wanted) else "glm"
 
     def _web_search_gate(self, u, body):
         """判断这次请求能不能开联网搜索。返回 (能不能开, 错误文案)。
@@ -5440,6 +5360,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ai.load_config().get("default_provider") or "glm")
         if ai.is_configured(provider):
             return True, ""
+        if provider == "glm" and ai.is_configured("deepseek"):
+            return False, "尚未配置 GLM Key；请切到 DeepSeek V4.1-Flash，或联系站长配置"
         if provider in ai.PAID_PROVIDERS:
             return False, ("站长还没有配置 %s 的 Key。可以先切到免费的「GLM 云端」继续用。" % PROVIDER_LABELS[provider])
         return False, "还没有配置智谱 API Key，请站长在后台「AI 设置」里填写"

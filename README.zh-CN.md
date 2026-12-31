@@ -74,16 +74,13 @@ copy ai_config.example.json ..\ai_config.json
 
 | 字段 | 含义 |
 |------|------|
-| `enabled` | 所有 AI 功能的总开关 |
-| `default_provider` | `glm`（免费）或 `deepseek`（需赞助）；赞助超过 ¥50 的可用高级引擎在用户 AI 引擎设置内选择 |
-| `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM |
-| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek（`deepseek-flash`，原生支持图片输入） |
-| `claude_api_key` / `relay_api_key` / `ai_timeout` | Claude 与 GPT/其他候选各自的 LMU Key（后台分别保存，只显示脱敏值及末四位）；不再把旧通用 Key 当 LMU Key |
-| 其他历史候选（不再列出） | `kimi-k3`、`kimi-k2.5`、`glm-5.3`、`qwen3.8-max`、`minimax-m3`、`doubao-seed-2.1-pro`。AI Pro+ 仅展示下方四种模型。 |
-| 当前开放的四种模型 | 智谱 `glm-4.7-flash`（默认免费档）；DeepSeek `deepseek-flash`（V4.1-Flash，原生视觉）；LMU `claude-sonnet-5-6`（Anthropic 协议）；LMU `gpt-6.2-sol`（OpenAI 协议）。已下线的 `glm-4.5-flash` 默认自动迁移，Key 保留；其他历史候选不再列出。思考耗尽额度且无可见回答时，流式仅在输出结束后显式处理或报错，不把未完成思考当正文。 |
-| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | LMU Claude `claude-sonnet-5-6` 走原生 `/v1/messages`（`x-api-key` + `anthropic-version: 2023-06-01`），不传该模型不支持的 `temperature`；GPT `gpt-6.2-sol` 走 OpenAI 兼容 `/v1/chat/completions`。两条付费线路各有独立 Key、支持文本聊天及流式回复。GLM、DeepSeek 分别保存自己的端点；旧默认地址迁移不把付费 Key 发往其他域名；高级线路失败后仅在配置并允许回退时使用免费档。 |
-| `vision_provider` / `glm_vision_model` | 图片视觉路由：`deepseek`（默认，DeepSeek 原生视觉）或 `glm`（配 `glm_vision_model`，如 `glm-4.6v-flash`） |
+| `enabled` | AI 功能总开关（新安装默认启用，部分功能仍会单独检查提供商配置） |
+| `default_provider` | `glm`（默认免费档）或 `deepseek`（需赞助） |
+| `api_key` / `base_url` / `models` / `timeout` | 智谱 GLM-4.7-Flash（`https://open.bigmodel.cn/api/paas/v4/chat/completions`），固定模型 `glm-4.7-flash`。思考耗尽且无可见回答时，流式仅在输出结束后处理或报错。 |
+| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek 官方 V4.1-Flash（`https://api.deepseek.com/chat/completions`，固定模型 `deepseek-flash`，原生支持图片）；地址与模型固定。 |
 | `max_chars` | 喂给 AI 的帖子正文上限 |
+
+仅提供这两种云端模型。已移除的后端、模型选择和配置入口不再展示或调用；旧偏好按 GLM 处理，无法调用其它渠道。GLM 与 DeepSeek 的两把有效 Key 保留，新配置需分别填写对应 Key。DeepSeek 不可用时，保留按既有权限与配额规则回退到 GLM 的机制；纯文本 GLM 不接收图片块。
 
 API Key 永远不会下发到浏览器 —— 后台只看到 `abcd****wxyz` 的脱敏提示。
 DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token 同样计费，学习问答不需要。
@@ -148,7 +145,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 写作润色 | 修正措辞，保留原意和语气 |
 | 论坛问答（RAG） | 用社区帖子回答问题，标注引用来源 |
 | 结对编程 | 在线编辑器：补全 / 审查 / 解释 三种模式 |
-| 引擎自选 | GLM 免费；DeepSeek 任意累计赞助解锁，Claude/GPT 累计赞助超过 ¥50 解锁。用户在 AI 设置里选择，付费线路分别鉴权和记录用量；待开通候选标明状态 |
+| 引擎自选 | GLM-4.7-Flash 免费默认；DeepSeek V4.1-Flash 按 `billing.unlock_for` 的赞助规则解锁，并使用独立额度。已退役引擎不可选。 |
 | 联网搜索 | AI Pro+ 里的可勾选开关，模型自判要不要搜、回答带引用；赞助用户每天 10 次，不占 token 额度 |
 | 赞助 | 任意金额赞助一次 → 永久可用 DeepSeek（每天 30 轮 + 5,000 tokens）。用户提交「金额 + 微信交易单号」申请，站长核对后通过 |
 
@@ -158,7 +155,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 帖子自动标签 + 知识点 | 发帖后本地关键词匹配现有标签，匹配不到再调 GLM 输出 `{tags, concepts}`；`concepts` 存 `post_concepts`，按内容指纹只生成一次 |
 | 代码沙盒报错解释 | 运行 html/js 时捕获 `window.onerror` / `console.error`，把错误栈 + 代码块交给 GLM，返回原因 + 修复建议 + 改好的代码，按用户 + 代码 hash + 错误文本缓存（24h） |
 
-AI 管理后台可对 Claude/GPT 做独立连通性测试（仅管理员；不输出或复制密钥）。LMU 使用 `https://api.lmuai.ai/v1`，CLI 若要求 Anthropic 地址应使用 `https://api.lmuai.ai`，不要重复填 `/messages` 或把 OpenAI `/v1` 当 Anthropic 地址。
+AI 管理后台可对 GLM 和 DeepSeek 分别做连通测试（仅管理员；不输出或复制密钥）。
 
 ### 个人数据、社区与自动化（新增）
 
@@ -251,7 +248,7 @@ AI 管理后台可对 Claude/GPT 做独立连通性测试（仅管理员；不�
 - 每个功能按桶限流（`TOOL_RATE_MAX`：quiz 6 / cards 6 / plan 20 / tutor 8 …），赞助用户不限频率。
 - **变式题**：`POST /api/flashcard/variant` 读错题 → GLM 出 JSON（题干/4 选项/答案下标/解析）→ 存 `quiz_bank`（`source_id` 唯一约束），同一错题只生成一次。
 - **AI 出题 / 每日一题**：`_daily_generate_checked()` 生成后过 `_daily_selfcheck()`（选项同质、解析与答案一致、数值核对、选项非占位符……）；连续 3 次不过就退回内置题库。题目按 `(date, grade)` 存 `daily_challenges`。
-- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。支持**对话文件上传**（一条消息最多 3 个、每个 ≤ 8 MB）：文本/代码、PDF、DOCX、XLSX、PPTX 和常见图片；上传走 `/api/upload/file`（`X-Purpose: chat`），文本/文档由 `doc_extract.py` 提取后作为不可信资料交给模型；旧版 `.doc/.xls/.ppt` 会提示另存为新格式。图片默认交给 **DeepSeek deepseek-flash 的原生视觉**（`vision_provider=deepseek`，需 DeepSeek Key 且有赞助/站长权限）；纯文本 GLM 模型不会收到图片块。站长也可在 AI 设置配置 GLM 视觉模型（如 `glm-4.6v-flash`）；没有视觉权限时只能文字描述。
+- **AI Pro+ 对话**：流式 SSE（`/api/chat/stream`）逐 token 下发；`socratic` 模式换系统提示词（不直接给答案、一次只问一个问题）。支持**对话文件上传**（一条消息最多 3 个、每个 ≤ 8 MB）：文本/代码、PDF、DOCX、XLSX、PPTX 和常见图片；上传走 `/api/upload/file`（`X-Purpose: chat`），文本/文档由 `doc_extract.py` 提取后作为不可信资料交给模型；旧版 `.doc/.xls/.ppt` 会提示另存为新格式。选用的引擎与配额允许时，图片交给 **DeepSeek deepseek-flash 的原生视觉**；纯文本 GLM 模型不会收到图片块。没有 DeepSeek 视觉权限时请文字描述图片。
 
 ### AI 学习画像 / 今日推荐
 
@@ -385,7 +382,7 @@ VLSH/
 ├── web_search.py       联网检索
 ├── attachments.py      上传校验与存储
 ├── launch.py / .start.*  多平台启动入口
-├── tests/              49 个自测套件
+├── tests/              53 个自测模块（含兼容入口）
 ├── tools/              开发工具（推送、打包、清理、迁移）
 ├── assets/             图标、品牌矢量素材、本地字体
 ├── vendor/             第三方库（KaTeX、highlight.js、Mermaid）
@@ -394,20 +391,20 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 后端 26 个根级 `.py` 文件 / 20,348 行（含新增模块），前端 `forum.html` 12,318 行，
-测试 50 个套件 / 10,893 行（`tests/`）。
+**代码规模：** 26 个根级 Python 文件（后端与启动器）/ 20,386 行；`forum.html` 12,425 行，
+`tests/selftest*.py` 53 个模块 / 11,159 行。以上是源码计数，不含数据与生成文件。
 
 ### 模块职责速查
 
 | 模块 | 行数 | 干什么 |
 |------|------|--------|
-| `serve.py` | ~6,062 | HTTP 服务、路由表（180 个 `@route`）、鉴权、gzip/ETag、SSE、静态白名单、IPv4+IPv6 回环监听 |
-| `db.py` | ~5,113 | 所有 SQLite 读写（187 个函数）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察/版本/合集/关注/Token |
-| `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置 |
-| `ai_summary.py` | ~670 | 模型调用层（GLM/DeepSeek）、限流、provider 清单、DeepSeek 联网搜索 |
+| `serve.py` | 6,119 | HTTP 服务、180 个已注册处理器（API 与页面，不代表 180 个独立 JSON API）、鉴权、gzip/ETag、SSE、静态白名单、回环监听 |
+| `db.py` | 5,113 | 所有 SQLite 读写（187 个函数/类定义）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察/版本/合集/关注/Token |
+| `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置（约数） |
+| `ai_summary.py` | 692 | 模型调用层（仅 GLM-4.7-Flash / DeepSeek V4.1-Flash）、限流、模型可用性清单、DeepSeek 联网搜索 |
 | `ai_tools.py` | ~716 | 帖子级工具：出题、复习卡、关键词、相关推荐、翻译、查词、变式题、例句 |
 | `ai_tutor.py` | ~246 | AI Pro+ 对话：系统提示词、苏格拉底模式、历史裁剪、频率限制 |
-| `billing.py` | ~642 | 赞助 / 额度 / 申请审核 / 用量统计 |
+| `billing.py` | ~642 | 赞助 / 额度 / 申请审核 / 用量统计（约数） |
 | `oauth.py` | ~315 | GitHub OAuth 授权码流程、回调、绑定 |
 | `github_data.py` | ~317 | GitHub 抓取 + 6h/24h 缓存、仓库摘要 |
 | `attachments.py` | ~319 | 上传保存、类型嗅探、文本附件抽取、临时文件清理 |
@@ -417,14 +414,14 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ 扩展工具：学习计划、错题分析、概念对比、写作润色 |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | 内容审核：AI 判断 + 词表 |
 | `launch.py` | ~175 | 多平台启动：找解释器、端口检查、启动 serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | 12,318 / — / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | 12,425 / 5,982 / — | 前端 SPA + 样式 + 液态玻璃 WebGL |
 | `web_feeds.py` / `export_data.py` / `revisions.py` / `backup.py` | 新增 | RSS/Atom/Webhook、个人导出/合集/关注/PAT/AST、版本 Diff、在线一致性备份、定时调度与恢复 |
 
 ---
 
 ## 数据模型
 
-SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。**49 张表**（含 7 张扩展工具表，不含 `sqlite_sequence` 与 FTS 内部 shadow 表），按用途分：
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。参考库实查为 **48 个用户表**（两张每日表均计入，不含 SQLite 内部表和 FTS shadow 表），按用途分：
 
 | 组 | 表 | 用途 |
 |----|----|------|
@@ -539,7 +536,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 2. **改前端**：`forum.html`（单文件 SPA）—— 视图用 `<section class="view" id="view-xxx">`，渲染用 `escHtml` 转义。
 3. **改样式**：`style.css`；改了 CSS/JS **必须把 `service-worker.js` 的 `VERSION` 加一**，否则浏览器继续用旧缓存。
 4. **跑测试**：起服务（`ASS_TEST_MODE=1`）后 `python tests/selftest_xxx.py`；改完数据用
-   `python tools/cleanup_test_data.py --apply` 清理测试账号（默认 dry-run，只删已知测试前缀）。
+   先跑 `python tools/cleanup_test_data.py` 预览，确认只选中已知测试前缀后，再 `--apply` 清理测试账号。
 5. **提交推送**：`python tools/push.py "说明"` —— 自动重试并拦截敏感文件，**不要裸 `git push`**。
 
 ### 测试账号约定
@@ -565,7 +562,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `admins.json` | 否 | 管理员名单 |
 | `assets/` | 是 | 图标（favicon、PWA 图标）、品牌矢量素材（`brand/`）、本地字体与许可（`fonts/`） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
-| `tests/` | 是 | 49 个自测套件（共 10,498 行） |
+| `tests/` | 是 | 53 个 `selftest*.py` 模块（含兼容入口，共 11,159 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
 
 ### 代码风格
@@ -578,7 +575,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-50 个测试套件（新增 `selftest_product_tools.py` 隔离数据库回归，覆盖九项工具及备份调度/恢复）：
+53 个 `selftest*.py` 模块（含两模型契约与兼容入口）。源码计数不等于本版已执行每一个套件的全部断言：
 
 ```bash
 python tests/selftest.py              # 核心冒烟
@@ -607,7 +604,7 @@ python tools/cleanup_test_data.py --apply   # 清理测试账号（默认 dry-ru
 - **检索是关键词匹配，不是向量** —— 几千帖没问题，百万级不行
 - **命中片段只定位到段落，不定位到行** —— 代码块内命中时摘录回退到附近正文
 - **没有安装包和容器镜像** —— 安装方式就是「有 Python，跑启动脚本」
-- **AI 功能受免费额度和失败重试上限限制** —— 非 JSON 最多重试 1 次（共 2 次），429 立即停止
+- **AI 功能受每日额度、分桶限流与输出校验限制** —— 请求层和结构化解析层的重试规则不同；上游 429 不代表成功结果
 
 ---
 

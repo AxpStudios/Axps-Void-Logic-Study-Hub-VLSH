@@ -74,16 +74,13 @@ copy ai_config.example.json ..\ai_config.json
 
 | Key | Meaning |
 |-----|---------|
-| `enabled` | Master switch for all AI features |
-| `default_provider` | `glm` (free) or `deepseek` (sponsors only); Claude/GPT are selected in each user’s engine settings |
-| `api_key` / `base_url` / `models` / `timeout` | Zhipu GLM |
-| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | DeepSeek (`deepseek-flash`, native image input supported) |
-| `claude_api_key` / `relay_api_key` / `ai_timeout` | Separate LMU keys for Claude and GPT/candidates (saved independently in Admin → AI settings, only masked hints returned). The former generic key is not treated as an LMU key. |
-| Other previous candidates (no longer listed) | `kimi-k3`, `kimi-k2.5`, `glm-5.3`, `qwen3.8-max`, `minimax-m3`, `doubao-seed-2.1-pro`. AI Pro+ lists only the four current models below. |
-| Current four-model set | Zhipu `glm-4.7-flash` (default free route), official DeepSeek `deepseek-flash` (V4.1-Flash, native vision), LMU `claude-sonnet-5-6` (Anthropic) and LMU `gpt-6.2-sol` (OpenAI). The retired `glm-4.5-flash` default migrates automatically without removing keys. A reasoning response that exhausts the allowance is exposed or explicitly reported only after completion in streaming mode, not mistaken for an already completed answer. |
-| `claude_model` / `gpt_model` / `claude_base_url` / `gpt_base_url` | LMU `claude-sonnet-5-6` uses native `/v1/messages` (`x-api-key` + `anthropic-version: 2023-06-01`) and omits the unsupported `temperature` parameter; `gpt-6.2-sol` uses OpenAI-compatible `/v1/chat/completions`. Both premium routes have separate keys and stream text replies. GLM and DeepSeek keep separate endpoints; legacy default URLs migrate without sending premium credentials elsewhere. A failed premium route falls back to the free route only when configured and permitted. |
-| `vision_provider` / `glm_vision_model` | Image vision route: `deepseek` (default, native DeepSeek vision) or `glm` with `glm_vision_model`, e.g. `glm-4.6v-flash` |
+| `enabled` | Master switch for AI features that consult it (configured to default on for a fresh installation) |
+| `default_provider` | `glm` (default) or `deepseek` (sponsors only) |
+| `api_key` / `base_url` / `models` / `timeout` | Zhipu GLM-4.7-Flash (`https://open.bigmodel.cn/api/paas/v4/chat/completions`); fixed model `glm-4.7-flash`. Empty output after exhausted reasoning is handled at completion. |
+| `ds_api_key` / `ds_base_url` / `ds_model` / `ds_timeout` | Official DeepSeek V4.1-Flash (`https://api.deepseek.com/chat/completions`, `deepseek-flash`, native image input); endpoint and model fixed. |
 | `max_chars` | Max characters of post body sent to the AI |
+
+Only these two cloud engines are offered. Retired provider adapters, model choices and configuration fields have been removed; old selections resolve to GLM and cannot call another provider. The two active keys are preserved, and new settings require an explicit key for each engine. When DeepSeek is unavailable, the service may fall back to GLM under its existing permission and quota rules; text-only GLM never receives image blocks.
 
 API keys are **never** sent to the browser — the admin panel only sees a masked hint like `abcd****wxyz`.
 DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning tokens count toward the bill and study Q&A does not need them.
@@ -148,7 +145,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Writing polish | Fixes wording while preserving meaning and tone |
 | Forum Q&A (RAG) | Answers using the community's own posts, with citations |
 | Pair programming | In-page editor with complete / review / explain modes |
-| Engine choice | GLM is free; any accumulated sponsorship unlocks DeepSeek, and more than ¥50 unlocks Claude/GPT. Users choose in AI settings; each premium route has independent credentials and usage. Pending candidates keep a visible status. |
+| Engine choice | GLM-4.7-Flash is the free default; sponsorship unlocks DeepSeek V4.1-Flash under `billing.unlock_for`, with its own quota. Retired engines are refused. |
 | Web search | Opt-in checkbox in AI Pro+ — the model decides whether to search and answers with citations; sponsors only, 10/day, not counted against the token quota |
 | Sponsorship | Any amount once → permanent DeepSeek access (30 chats + 5,000 tokens a day). Users submit a claim (amount + WeChat trade number); the owner verifies and approves |
 
@@ -158,7 +155,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Post auto-tags + concepts | After posting, local keyword match first, then GLM returns `{tags, concepts}`; concepts go to `post_concepts`, generated once per content fingerprint |
 | Code sandbox error explainer | Run html/js and capture `window.onerror` / `console.error`; send error stack + code to GLM, get cause + fix + corrected code, cached per user + code hash + error text (24h) |
 
-The AI admin panel can test Claude and GPT connectivity separately, without revealing or copying keys. LMU's OpenAI base is `https://api.lmuai.ai/v1`; a client that asks for an Anthropic origin should use `https://api.lmuai.ai`, not `/messages` or OpenAI's `/v1`.
+The AI admin panel tests GLM and DeepSeek separately without revealing or copying keys.
 
 ### Personal data, community & automation (new)
 
@@ -251,7 +248,7 @@ browser → fetch('/api/xxx') → serve.py Handler
 - Per-feature rate buckets (`TOOL_RATE_MAX`: quiz 6 / cards 6 / plan 20 / tutor 8 …); sponsors are unlimited.
 - **Variant questions**: `POST /api/flashcard/variant` reads the mistake → GLM returns JSON (question / 4 options / answer index / explanation) → stored in `quiz_bank` (unique per `source_id`), generated once.
 - **Daily / quiz generation**: `_daily_generate_checked()` runs `_daily_selfcheck()` (homogeneous options, explanation matches answer, numeric check, no placeholder options…); after 3 failures it falls back to the built-in bank. Stored by `(date, grade)` in `daily_challenges`.
-- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time). Supports **chat file uploads** (up to 3 files per message, 8 MB each): text/code, PDF, DOCX, XLSX, PPTX and common images; uploaded via `/api/upload/file` with `X-Purpose: chat`; text/documents are extracted by `doc_extract.py` as untrusted study material; legacy `.doc/.xls/.ppt` return a save-as hint; images use **DeepSeek deepseek-flash native vision by default** (`vision_provider=deepseek`, requires DeepSeek key and sponsor/owner access); text-only GLM models never receive image blocks. Admins may configure a GLM vision model (e.g. `glm-4.6v-flash`); without vision access, the user is asked to describe the image.
+- **AI Pro+ chat**: SSE streaming (`/api/chat/stream`) token by token; `socratic` mode swaps the system prompt (no direct answers, one guiding question at a time). Supports **chat file uploads** (up to 3 files per message, 8 MB each): text/code, PDF, DOCX, XLSX, PPTX and common images; uploaded via `/api/upload/file` with `X-Purpose: chat`; text/documents are extracted by `doc_extract.py` as untrusted study material; legacy `.doc/.xls/.ppt` return a save-as hint. Images use **DeepSeek deepseek-flash native vision** when the selected engine and quota permit; text-only GLM never receives image blocks. Without DeepSeek vision access, the user is asked to describe the image.
 
 ### AI learner profile / today's picks
 
@@ -385,7 +382,7 @@ VLSH/
 ├── web_search.py       web search
 ├── attachments.py      upload validation and storage
 ├── launch.py / .start.*  multi-platform entry points
-├── tests/              50 self-test suites
+├── tests/              53 self-test modules (including compatibility entry points)
 ├── tools/              dev tools (push, package, cleanup, migrate)
 ├── assets/             icons, brand vectors, self-hosted fonts
 ├── vendor/             third-party (KaTeX, highlight.js, Mermaid)
@@ -394,20 +391,20 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 26 root-level backend `.py` files / 20,348 lines (including new modules), `forum.html` 12,318 lines,
-50 test suites / 10,893 lines (`tests/`).
+**Code size:** 26 root-level Python files (backend plus launcher) / 20,386 lines; `forum.html` 12,425 lines.
+53 modules matching `tests/selftest*.py`, 11,159 lines. Source counts exclude data and generated artifacts.
 
 ### Module reference
 
 | Module | Lines | What it does |
 |--------|-------|--------------|
-| `serve.py` | ~6,062 | HTTP server, route table (180 `@route`s), auth, gzip/ETag, SSE, static whitelist, IPv4+IPv6 loopback listeners |
-| `db.py` | ~5,113 | All SQLite access (187 functions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights/revisions/collections/follows/tokens |
-| `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings |
-| `ai_summary.py` | ~670 | Model call layer (GLM/DeepSeek), rate limits, provider list, DeepSeek web search |
+| `serve.py` | 6,119 | HTTP server, 180 registered handlers (API and page routes), auth, gzip/ETag, SSE, static whitelist, loopback listeners |
+| `db.py` | 5,113 | All SQLite access (187 function/class definitions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights/revisions/collections/follows/tokens |
+| `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings (approximate) |
+| `ai_summary.py` | 692 | Model call layer (GLM-4.7-Flash/DeepSeek V4.1-Flash only), rate limits, provider list, DeepSeek web search |
 | `ai_tools.py` | ~716 | Post tools: quiz, cards, keywords, related, translate, dictionary, variants, examples |
 | `ai_tutor.py` | ~246 | AI Pro+ chat: system prompt, Socratic mode, history trimming, rate limit |
-| `billing.py` | ~642 | Sponsorship / quotas / claim review / usage stats |
+| `billing.py` | ~642 | Sponsorship / quotas / claim review / usage stats (approximate) |
 | `oauth.py` | ~315 | GitHub OAuth authorization-code flow, callback, binding |
 | `github_data.py` | ~317 | GitHub fetch + 6h/24h cache, repo summaries |
 | `attachments.py` | ~319 | Upload saving, type sniffing, text extraction, temp cleanup |
@@ -417,13 +414,13 @@ VLSH/
 | `ai365.py` | ~466 | AI Pro+ extras: study plan, mistake analysis, concept compare, polish |
 | `ai_guard.py` / `content_policy.py` | ~218 / ~79 | Content moderation: AI judgement + word list |
 | `launch.py` | ~175 | Multi-platform launcher: find interpreter, port check, start serve.py |
-| `forum.html` / `style.css` / `liquid-glass.js` | ~11,925 / — / — | Frontend SPA + styles + liquid-glass WebGL |
+| `forum.html` / `style.css` / `liquid-glass.js` | 12,425 / 5,982 / — | Frontend SPA + styles + liquid-glass WebGL |
 
 ---
 
 ## Data Model
 
-SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). **49 tables** (including 7 tool tables; excluding `sqlite_sequence` and FTS internal shadow tables), grouped by purpose:
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). The reference database has **48 user tables**, including both daily tables; excluding SQLite internals and FTS shadow tables:
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
@@ -554,7 +551,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 3. Cache: post-level tools use `ai_cache` (key carries the content fingerprint); standalone ones get their own
    table (`quiz_bank` / `word_cache` / `github_cache`).
 4. Add UI in `forum.html` + `api('/api/...')`; bump the service-worker `VERSION`.
-5. Add a test (`tests/selftest_*.py`), then run `cleanup_test_data.py --apply`.
+5. Add a test (`tests/selftest_*.py`). Preview cleanup first; only after checking it selects test-prefixed identities, run `cleanup_test_data.py --apply`.
 
 ### Directory conventions
 
@@ -566,7 +563,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons), brand vectors (`brand/`), self-hosted fonts and licences (`fonts/`) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 50 self-test suites (10,498 lines total) |
+| `tests/` | Yes | 53 `selftest*.py` modules (11,159 lines including compatibility entry points) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style
@@ -579,7 +576,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 
 ## Testing
 
-49 test suites:
+53 `selftest*.py` modules, including the two-model contract and compatibility entry points. Source counts do not imply that every assertion in every suite was executed for this release:
 
 ```bash
 python tests/selftest.py              # core smoke
@@ -608,7 +605,7 @@ Most suites expect a server on `http://127.0.0.1:8921`; point them elsewhere wit
 - **Keyword retrieval, not vectors** — good for thousands of posts, not millions
 - **Snippets locate a passage, not a line** — a hit inside a code block falls back to nearby prose
 - **No installer or container** — installation is "have Python, run the launcher"
-- **AI calls are bounded by free quota and retries** — non-JSON at most 1 retry (2 calls total); 429 stops immediately
+- **AI calls are bounded by daily quota, rate limits, and output validation** — retry rules differ between request and structured-output layers; an upstream 429 is not a successful AI result
 
 ---
 

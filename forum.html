@@ -1536,7 +1536,7 @@ vague | adj. 模糊的"></textarea>
         <div class="sub-badge" id="subBadge">免费</div>
         <div class="sub-main">
           <div class="sub-title" id="subTitle">免费版</div>
-          <div class="sub-desc" id="subDesc">用 GLM-4.5-Flash，每分钟 3 次</div>
+        <div class="sub-desc" id="subDesc">用 GLM-4.7-Flash，每分钟 3 次</div>
         </div>
       </div>
       <div class="sub-usage" id="subUsage" style="display:none">
@@ -1554,7 +1554,7 @@ vague | adj. 模糊的"></textarea>
         <div>
           <div class="set-t">解锁高级引擎</div>
           <div class="set-d" id="subUnlockDesc">
-            任意赞助解锁 DeepSeek；累计超过 ¥50 解锁 Claude、GPT 等高级引擎。每天 30 轮对话，总用量不超过 5000 tokens
+            免费使用 GLM-4.7-Flash；任意赞助解锁 DeepSeek V4.1-Flash。每天 30 轮对话，总用量不超过 5000 tokens
           </div>
         </div>
         <button class="btn btn-sm btn-ai365" id="btnSubPay">赞助</button>
@@ -1624,7 +1624,7 @@ vague | adj. 模糊的"></textarea>
       <div class="set-row" style="align-items:flex-start">
         <div>
           <div class="set-t">用哪个 AI</div>
-          <div class="set-d">免费使用 GLM；赞助解锁 DeepSeek；累计赞助超过 ¥50 解锁 Claude、GPT 等高级引擎</div>
+          <div class="set-d">仅提供 GLM-4.7-Flash 和 DeepSeek V4.1-Flash；赞助解锁 DeepSeek</div>
         </div>
       </div>
       <div class="ai-pick" id="aiPick">
@@ -1803,8 +1803,8 @@ vague | adj. 模糊的"></textarea>
         </div>
         <div class="row2">
           <div class="field">
-            <label>模型（按顺序尝试，逗号分隔）</label>
-            <input id="aiModelsInput" type="text" placeholder="glm-4.5-flash">
+            <label>GLM 模型</label>
+            <input id="aiModelsInput" type="text" value="glm-4.7-flash" readonly>
           </div>
           <div class="field">
             <label>启用状态</label>
@@ -1830,24 +1830,11 @@ vague | adj. 模糊的"></textarea>
         <div class="row2">
           <div class="field">
             <label>模型</label>
-            <input id="dsModelInput" type="text" placeholder="deepseek-flash">
+            <input id="dsModelInput" type="text" value="deepseek-flash" readonly>
           </div>
           <div class="field">
             <label>当前状态</label>
             <div class="s" id="dsKeyHint" style="padding-top:9px">—</div>
-          </div>
-        </div>
-        <div class="row2">
-          <div class="field">
-            <label>图片视觉（上传图片时用哪个模型）</label>
-            <select id="visionProviderSel">
-              <option value="deepseek">DeepSeek deepseek-flash（原生多模态）</option>
-              <option value="glm">智谱 GLM 视觉模型</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>GLM 视觉模型名（可选，如 glm-4.6v-flash）</label>
-            <input id="glmVisionModelInput" type="text" placeholder="如有则启用；留空则 GLM 不识别图片">
           </div>
         </div>
         <div class="msg" id="dsMsg" style="text-align:left"></div>
@@ -1856,31 +1843,9 @@ vague | adj. 模糊的"></textarea>
           <button class="btn btn-sm btn-primary" id="btnDsSave">保存 DeepSeek</button>
         </div>
       </div>
-      <div class="glass" style="padding:16px;margin-top:12px">
-        <div class="t" style="font-weight:700;margin-bottom:10px">Claude / GPT · 累计赞助超过 ¥50</div>
-        <div class="field">
-          <label for="claudeRelayKey">Claude · LMU 线路 Key（留空不修改，不会回显）</label>
-          <input id="claudeRelayKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="粘贴 Claude 线路的 LMU Key">
-          <label for="gptRelayKey">GPT 及其他候选 · LMU 线路 Key（留空不修改，不会回显）</label>
-          <input id="gptRelayKey" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="粘贴 GPT 线路的 LMU Key">
-          <div class="hint" id="aiRelayHint">未配置 LMU 线路</div>
-        </div>
-        <div class="row2">
-          <div class="field"><label>Claude 模型</label><input id="claudeModelInput" value="claude-sonnet-5-6" readonly></div>
-          <div class="field"><label>GPT 模型</label><input id="gptModelInput" value="gpt-6.2-sol" readonly></div>
-        </div>
-        <div class="hint" style="margin:8px 0 10px">LMU OpenAI 兼容接口：<code>https://api.lmuai.ai/v1</code>。每条线路只读自己的 Key，互不沿用；免费 GLM 与直连 DeepSeek 不受影响。连通测试按实际返回的模型核对。</div>
-        <div class="msg" id="aiRelayMsg" style="text-align:left"></div>
-        <div class="toolbar-row">
-          <button class="btn btn-sm" id="btnAiRelayTest">测试 Claude</button>
-          <button class="btn btn-sm" id="btnGptRelayTest">测试 GPT</button>
-          <button class="btn btn-sm btn-danger" id="btnAiRelayClear">清除 LMU Key</button>
-          <button class="btn btn-sm btn-primary" id="btnAiRelaySave">保存 Claude / GPT</button>
-        </div>
-      </div>
       <div class="rule-hint" style="margin-top:12px">
         Key 只存在服务器 <code>&lt;项目根&gt;\..\ai_config.json</code> 里，页面永远拿不到完整 Key（只显示脱敏后的形态）。
-        免费档使用智谱 <code>glm-4.5-flash</code>（官方已标为下线；若上游拒收会明确提示）。
+        仅开放智谱 <code>glm-4.7-flash</code> 与 DeepSeek <code>deepseek-flash</code>，模型名固定；图片仅由 DeepSeek 原生视觉处理。
         <br>
         DeepSeek 只有赞助过的用户能用，每天 30 轮对话、5000 tokens。没填 Key 时，赞助用户会自动退回免费的 GLM。
       </div>
@@ -3381,22 +3346,17 @@ vague | adj. 模糊的"></textarea>
 
   // ---------------------------------------------------------------- AI 引擎选择
   //
-  // 四个后端：GLM（免费）、DeepSeek（任意赞助）、Claude / GPT（累计超过 ¥50）。
+  // 仅提供 GLM-4.7-Flash（免费）与 DeepSeek V4.1-Flash（赞助）。
   // 用户的选择存在自己账号里，不影响别人；没赞助时后端会自动退回 GLM。
   const AI_ICON = {
     glm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 18H18a4 4 0 0 0 .7-7.94A6 6 0 0 0 7.1 8.32 5 5 0 0 0 6.5 18Z"/></svg>',
     deepseek: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13c2.5-7 10-8 15-3M20 11c-2.5 7-10 8-15 3"/><path d="m17 4 2 4-4 1M7 20l-2-4 4-1"/></svg>',
-    claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6L12 3Z"/></svg>',
-    gpt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 7.8 4.5v9L12 21l-7.8-4.5v-9L12 3ZM4.2 7.5 12 12l7.8-4.5M12 12v9"/></svg>'
   };
-  const AI_PROVIDER_NAMES = { glm: 'GLM 云端', deepseek: 'DeepSeek', claude: 'Claude', gpt: 'GPT',
-    'kimi-k3': 'Kimi K3', 'kimi-k2.5': 'Kimi K2.5', 'glm-5.3': 'GLM-5.3',
-    'glm-4.7-flash': 'GLM-4.7 Flash', 'qwen3.8-max': 'Qwen3.8 Max',
-    'minimax-m3': 'MiniMax M3', 'doubao-seed-2.1-pro': 'Doubao Seed 2.1 Pro' };
+  const AI_PROVIDER_NAMES = { glm: 'GLM 云端', deepseek: 'DeepSeek' };
   function aiProviderName(id) {
     const list = (state.aiStatus && state.aiStatus.providers) || [];
     const p = list.find(x => x.id === id);
-    return (p && p.name) || AI_PROVIDER_NAMES[id] || id || 'GLM 云端';
+    return (p && p.name) || AI_PROVIDER_NAMES[id] || 'GLM 云端';
   }
   function aiProviderIdFromModel(model) {
     const list = ((state.aiStatus && state.aiStatus.providers) || []).filter(p => !p.pending);
@@ -3418,7 +3378,7 @@ vague | adj. 模糊的"></textarea>
         return;
       }
       state.aiStatus = r;
-      const provs = r.providers || [];
+      const provs = (r.providers || []).filter(p => p.id === 'glm' || p.id === 'deepseek');
       const mine = r.my_provider || r.default_provider || 'glm';
 
       box.innerHTML = provs.map(p => {
@@ -3427,9 +3387,7 @@ vague | adj. 模糊的"></textarea>
         let tags = '';
         if (p.default) tags += '<span class="ai-opt-tag">默认</span>';
         if (!p.available) {
-          // 三种不可用原因要分开说，别都甩一句「未配置」
-          const why = p.reason === 'paid' ? (p.min_sponsor ? '>¥' + p.min_sponsor : '需赞助')
-            : p.reason === 'pending' ? '待供应商开通'
+          const why = p.reason === 'paid' ? '需赞助'
             : p.reason === 'quota' ? '额度用完'
             : p.reason === 'nokey' ? '站长未配置'
             : '不可用';
@@ -3439,7 +3397,7 @@ vague | adj. 模糊的"></textarea>
         }
         const modelTxt = p.model ? ('模型 ' + p.model) : '';
         return '<div class="ai-opt' + (on ? ' on' : '') + dis +
-          '" data-p="' + p.id + '" data-reason="' + esc(p.reason || '') +
+          '" data-p="' + esc(p.id) + '" data-reason="' + esc(p.reason || '') +
           '" data-why="' + esc(p.reasonText || '') + '">' +
           '<div class="ai-opt-dot"></div>' +
           '<div class="ai-opt-main">' +
@@ -3456,12 +3414,9 @@ vague | adj. 模糊的"></textarea>
           const pid = el.dataset.p;
           const p = provs.find(x => x.id === el.dataset.p) || {};
           if (el.classList.contains('disabled')) {
-            // 按后端给的原因分别提示，别都甩一句「未配置」
             const why = el.dataset.reason || '';
             if (why === 'paid') {
-              toast(p.min_sponsor ? (p.name + ' 需累计赞助超过 ¥' + p.min_sponsor) : 'DeepSeek 需要赞助，金额随意（见上方「赞助」）', true);
-            } else if (why === 'pending') {
-              toast('该模型在 LMU 尚未启用，需站长开通并实测后使用', true);
+              toast('DeepSeek 需要赞助，金额随意（见上方「赞助」）', true);
             } else if (why === 'quota') {
               toast(el.dataset.why || '今日额度已用完，明天自动恢复', true);
             } else if (why === 'nokey') {
@@ -3492,10 +3447,8 @@ vague | adj. 模糊的"></textarea>
       const cur = provs.find(p => p.id === mine);
       if (cur && cur.id === 'deepseek') {
         note.textContent = 'DeepSeek 赞助后可用，每天 30 轮对话、5000 tokens，用完自动切回免费模型。';
-      } else if (cur && cur.paid) {
-        note.textContent = cur.name + ' 累计赞助超过 ¥50 解锁，每天 30 轮对话、5000 tokens；文本对话可用，不接收图片。';
       } else {
-        note.textContent = 'GLM-4.5-Flash 免费，每分钟限 3 次。赞助解锁 DeepSeek V4.1-Flash，累计超过 ¥50 解锁 Claude Sonnet 5.6 和 GPT-6.2 Sol。';
+        note.textContent = 'GLM-4.7-Flash 免费，每分钟 3 次；任意赞助解锁 DeepSeek V4.1-Flash，每天 30 轮对话、5000 tokens。';
       }
     } catch (e) {
       box.innerHTML = '<div class="ai-pick-loading">加载失败</div>';
@@ -7078,31 +7031,15 @@ vague | adj. 模糊的"></textarea>
     const paid = !!s.paid;
     const owner = !!s.owner;
     const amount = Number(s.sponsor) || 0;
-    const premium = !!s.premium_unlocked;
     const badge = $('subBadge');
-    badge.textContent = owner ? '站长' : (premium ? '高级赞助' : (paid ? '已赞助' : '免费'));
+    badge.textContent = owner ? '站长' : (paid ? '已赞助' : '免费');
     badge.classList.toggle('on', paid);
 
-    if (owner) {
-      $('subTitle').textContent = '站长 · 无限制';
-      $('subDesc').textContent = '可使用已配置的 DeepSeek 与超过 ¥50 的高级引擎，不限轮数、不限 token';
-      $('btnSubPay').textContent = '查看收款码';
-    } else if (premium) {
-      $('subTitle').textContent = '已解锁 DeepSeek 和高级引擎';
-      $('subDesc').textContent = '累计 ¥' + amount.toFixed(2) +
-        '，永久有效。每天 30 轮对话、5000 tokens';
-      $('btnSubPay').textContent = '再赞助一点';
-    } else if (paid) {
-      $('subTitle').textContent = '已赞助 · 可用 DeepSeek';
-      $('subDesc').textContent = '累计 ¥' + amount.toFixed(2) +
-        '，永久有效。每天 30 轮对话、5000 tokens；累计超过 ¥50 解锁 Claude、GPT 等高级引擎';
-      $('btnSubPay').textContent = '再赞助一点';
-    } else {
-      $('subTitle').textContent = '免费版';
-      $('subDesc').textContent = 'GLM-4.5-Flash 免费使用，每分钟 ' +
-        (s.free_rate_max || 3) + ' 次';
-      $('btnSubPay').textContent = '赞助';
-    }
+    $('subTitle').textContent = owner ? '站长 · 无限制' : (paid ? '已赞助 · 可用 DeepSeek' : '免费版');
+    $('subDesc').textContent = owner ? '可使用已配置的 DeepSeek 与 GLM，不限轮数、不限 token'
+      : paid ? '累计 ¥' + amount.toFixed(2) + '，永久有效。每天 30 轮对话、5000 tokens'
+      : 'GLM-4.7-Flash 免费使用，每分钟 ' + (s.free_rate_max || 3) + ' 次';
+    $('btnSubPay').textContent = paid ? '查看收款码' : '赞助';
 
     // 用量条只在赞助后显示，免费用户没有 token 额度概念
     const box = $('subUsage');
@@ -7122,8 +7059,8 @@ vague | adj. 模糊的"></textarea>
         const turns = s.chat_turns || 0;
         const cap = s.chat_limit || 30;
         if ($('subSelections')) {
-          const p = state.me && state.me.settings && s.provider_caps && s.provider_caps[state.me.settings.ai_provider];
-          $('subSelections').textContent = p ? (AI_PROVIDER_NAMES[p.id] + '：每日 ' + p.daily_chat + ' 轮 / ' + p.daily_tokens + ' tokens') : '各付费引擎共用今日 token 额度';
+          const p = s.provider_caps && s.provider_caps.deepseek;
+          $('subSelections').textContent = 'DeepSeek V4.1-Flash：每日 ' + (p ? p.daily_chat + ' 轮 / ' + p.daily_tokens + ' tokens' : '30 轮 / 5000 tokens');
         }
         if (owner) {
           cl.textContent = '今日对话 ' + turns + ' 轮（不限）';
@@ -9018,8 +8955,6 @@ vague | adj. 模糊的"></textarea>
     // DeepSeek（赞助档）：单独一套 key，各查各的
     const dsProv = (r.providers || []).find(p => p.id === 'deepseek') || {};
     $('dsModelInput').value = dsProv.model || 'deepseek-flash';
-    if ($('visionProviderSel')) $('visionProviderSel').value = r.vision_provider || 'deepseek';
-    if ($('glmVisionModelInput')) $('glmVisionModelInput').value = r.glm_vision_model || '';
     $('dsKeyHint').textContent = dsProv.available
       ? '已配置（可用）'
       : '尚未配置';
@@ -9030,18 +8965,6 @@ vague | adj. 模糊的"></textarea>
       : '粘贴 DeepSeek API Key';
     $('dsMsg').textContent = '';
 
-    const relay = (r.providers || []).find(p => p.id === 'claude') || {};
-    const gptRelay = (r.providers || []).find(p => p.id === 'gpt') || {};
-    if ($('aiRelayKey')) {
-      ['aiRelayKey','gptRelayKey','claudeRelayKey'].forEach(k => { if ($(k)) $(k).value = ''; });
-      $('claudeModelInput').value = relay.model || 'claude-sonnet-5-6';
-      $('gptModelInput').value = gptRelay.model || 'gpt-6.2-sol';
-      $('claudeRelayKey').placeholder = r.claudeKeyHint ? '已保存 ' + r.claudeKeyHint + '，留空不修改' : '粘贴 Claude 线路的 LMU Key';
-      $('gptRelayKey').placeholder = r.aiKeyHint ? '已保存 ' + r.aiKeyHint + '，留空不修改' : '粘贴 GPT 线路的 LMU Key';
-      $('aiRelayHint').textContent = 'LMU Key 状态：Claude ' + (r.claudeKeyHint || '未配置') +
-        '；GPT ' + (r.aiKeyHint || '未配置') + '（仅显示脱敏值）';
-      $('aiRelayMsg').textContent = '';
-    }
 
     // 统一 AI 缓存命中率
     try {
@@ -9063,8 +8986,6 @@ vague | adj. 模糊的"></textarea>
     const msg = $('dsMsg');
     msg.classList.remove('ok');
     const body = { ds_model: $('dsModelInput').value.trim() || 'deepseek-flash' };
-    if ($('visionProviderSel')) body.vision_provider = $('visionProviderSel').value || 'deepseek';
-    if ($('glmVisionModelInput')) body.glm_vision_model = ($('glmVisionModelInput').value || '').trim();
     const key = $('dsKeyInput').value.trim();
     if (key) body.ds_api_key = key;
     const r = await adminApi('/api/admin/ai', { method: 'POST', body });
@@ -9087,50 +9008,6 @@ vague | adj. 模糊的"></textarea>
     adminAi();
   }
 
-  async function saveRelaySettings() {
-    const msg = $('aiRelayMsg');
-    msg.classList.remove('ok');
-    const body = { claude_model: $('claudeModelInput').value, gpt_model: $('gptModelInput').value };
-    const gptKey = ($('gptRelayKey') || {}).value;
-    const claudeKey = ($('claudeRelayKey') || {}).value;
-    if (gptKey && gptKey.trim()) body.relay_api_key = gptKey.trim();
-    if (claudeKey && claudeKey.trim()) body.claude_api_key = claudeKey.trim();
-    const r = await adminApi('/api/admin/ai', { method: 'POST', body });
-    if (!r.ok) { msg.textContent = r.error || '保存失败'; return; }
-    ['aiRelayKey','gptRelayKey','claudeRelayKey'].forEach(k => { if ($(k)) $(k).value = ''; });
-    msg.classList.add('ok');
-    msg.textContent = '已保存；Claude ' + (r.claudeKeyHint || '未配置') + '，GPT ' + (r.aiKeyHint || '未配置');
-    adminAi();
-  }
-  async function clearRelayKey(provider) {
-    if (!confirm('清除 ' + provider + ' 的 LMU 渠道 Key？只影响该线路。')) return;
-    const r = await adminApi('/api/admin/ai', { method: 'POST', body: provider === 'gpt' ? { clear_relay_api_key: true } : provider === 'claude' ? { clear_claude_api_key: true } : { clear_relay_api_key: true, clear_claude_api_key: true, clear_ai_api_key: true } });
-    const msg = $('aiRelayMsg');
-    msg.classList.toggle('ok', !!r.ok);
-    msg.textContent = r.ok ? 'LMU 渠道 Key 已清除，GLM / 直连 DeepSeek 不变' : (r.error || '清除失败');
-    if (r.ok) adminAi();
-  }
-  async function testRelaySettings(provider) {
-    const msg = $('aiRelayMsg');
-    const btn = $(provider === 'claude' ? 'btnAiRelayTest' : 'btnGptRelayTest');
-    msg.classList.remove('ok');
-    msg.textContent = '正在连通测试…';
-    btn.disabled = true;
-    try {
-      const r = await adminApi('/api/admin/ai/test', { method: 'POST', body: { provider } });
-      const result = (r.results || []).find(x => x.provider === provider);
-      if (result && result.ok) {
-        msg.textContent = '连通正常 · ' + (result.requestedModel || result.model || '') +
-          ' → 实际 ' + (result.model || '？') + '：' + String(result.reply || '').slice(0, 80);
-        msg.classList.add('ok');
-      } else if (result) {
-        msg.textContent = (result && result.error) || r.error || '测试失败（未回退到 GLM）';
-      } else {
-        msg.textContent = r.error || '测试失败（未回退到 GLM）';
-      }
-    } catch (e) { msg.textContent = '测试失败'; }
-    finally { btn.disabled = false; }
-  }
 
   async function saveAiSettings() {
     const msg = $('aiMsg');
@@ -10003,12 +9880,6 @@ vague | adj. 模糊的"></textarea>
     $('btnAiSave').onclick = saveAiSettings;
     $('btnDsSave').onclick = saveDsSettings;
     $('btnDsClearKey').onclick = clearDsKey;
-    if ($('btnAiRelaySave')) $('btnAiRelaySave').onclick = saveRelaySettings;
-    if ($('btnAiRelayClear')) $('btnAiRelayClear').onclick = () => clearRelayKey('all');
-    if ($('btnGptRelayClear')) $('btnGptRelayClear').onclick = () => clearRelayKey('gpt');
-    if ($('btnClaudeRelayClear')) $('btnClaudeRelayClear').onclick = () => clearRelayKey('claude');
-    if ($('btnAiRelayTest')) $('btnAiRelayTest').onclick = () => testRelaySettings('claude');
-    if ($('btnGptRelayTest')) $('btnGptRelayTest').onclick = () => testRelaySettings('gpt');
     $('btnAiTest').onclick = testAi;
     $('btnAiClearKey').onclick = clearAiKey;
     // ---- 运行日志

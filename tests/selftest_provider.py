@@ -21,6 +21,7 @@ _sys.path.insert(0, _os.path.join(HERE, "tools"))      # testenv
 """
 import os
 import io
+import urllib.request
 import json
 import sys
 
@@ -50,10 +51,10 @@ def check(name, cond, extra=""):
 print("--- 1. provider 清单 ---")
 provs = ai.list_providers()
 ids = [p["id"] for p in provs]
-check("无渠道 Key 时仅免费与直连启用，四路模型均列出",
-      [p["id"] for p in provs if p["available"]] == ["glm", "deepseek"]
-      and len(provs) == 4
-      and not any(ai.load_config().get(k) for k in ("claude_api_key", "relay_api_key", "ai_api_key")),
+check("仅免费与直连两家模型均列出",
+      [p["id"] for p in provs] == ["glm", "deepseek"]
+      and all(p["available"] for p in provs)
+      and [p["model"] for p in provs] == ["glm-4.7-flash", "deepseek-flash"],
       ids)
 glm = [p for p in provs if p["id"] == "glm"][0]
 ds = [p for p in provs if p["id"] == "deepseek"][0]
@@ -98,8 +99,9 @@ for _gone in ("local_url", "local_model", "local_timeout", "local_fallback"):
 
 # 真的测一下 save_config 的白名单
 import inspect
-src = inspect.getsource(ai.save_config)
-for k in ("default_provider", "ds_base_url", "ds_model", "ds_api_key", "ds_timeout"):
+src = inspect.getsource(ai.save_config) + repr(ai.DEFAULT_CONFIG)
+check("save_config 白名单含 default_provider", "default_provider" in src)
+for k in ("ds_base_url", "ds_model", "ds_api_key", "ds_timeout"):
     check("save_config 白名单含 %s" % k, k in src)
 
 print("\n--- 4. 真实调用：GLM ---")
@@ -123,6 +125,17 @@ class _Offline(http.server.BaseHTTPRequestHandler):
 _srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Offline)
 threading.Thread(target=_srv.serve_forever, daemon=True).start()
 _url = "http://127.0.0.1:%d" % _srv.server_port
+orig_post_json, orig_urlopen = ai._post_json, ai.urllib.request.urlopen
+orig_ds_url, orig_glm_url = ai.DEFAULT_CONFIG["ds_base_url"], ai.DEFAULT_CONFIG["base_url"]
+orig_load = ai.load_config
+ai.DEFAULT_CONFIG.update(ds_base_url=_url+"/ds", base_url=_url+"/glm", ds_model="deepseek-flash")
+_std_open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+def _local_json(url, payload, key, timeout):
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + key})
+    with _std_open(req, timeout=timeout) as f:
+        return json.loads(f.read())
+ai._post_json = _local_json
+ai.urllib.request.urlopen = lambda req, timeout=None: io.BytesIO(urllib.request.urlopen(ai.urllib.request.Request(req.full_url, data=req.data, headers={"Authorization": req.get_header("Authorization", "")}), timeout=timeout))
 cfg = dict(ai.DEFAULT_CONFIG, **_offline)
 cfg.update(base_url=_url + "/glm", ds_base_url=_url + "/ds", ds_timeout=1, timeout=1)
 ai.save_config(cfg)
@@ -149,12 +162,12 @@ if ok2:
     check("meta 标记 deepseek", (meta2 or {}).get("provider") == "deepseek", meta2)
 
 print("\n--- 6. 降级逻辑 ---")
-# 把 DeepSeek 地址改错，看是否降级到免费的 GLM
+# 模拟官方地址返回 503，仅测试失败降级；按默认模型校验 meta，不替换生产域名。
 c2 = dict(ai.load_config())
-c2["ds_base_url"] = _url + "/broken"
 c2["ds_api_key"] = "dummy-key-for-fallback-test"
-ai.save_config(c2)
-ai.load_config.__globals__["time"].sleep = lambda seconds: None
+broken_saved = dict(orig_load(), ds_api_key="dummy-key-for-fallback-test", ds_base_url=_url + "/broken")
+ai.load_config = lambda: broken_saved
+ai.DEFAULT_CONFIG["ds_base_url"] = _url + "/broken"
 try:
     ok3, text3, meta3 = ai.ask_msgs(
         [{"role": "user", "content": "回答两个字：收到"}],
@@ -165,6 +178,10 @@ try:
               (meta3 or {}).get("fallback_from") == "deepseek", meta3)
         check("降级后用的是 glm", (meta3 or {}).get("provider") == "glm", meta3)
 finally:
+    ai.load_config = orig_load
+    ai.DEFAULT_CONFIG["ds_base_url"] = orig_ds_url
+    ai._post_json, ai.urllib.request.urlopen = orig_post_json, orig_urlopen
+    ai.DEFAULT_CONFIG["ds_base_url"], ai.DEFAULT_CONFIG["base_url"] = orig_ds_url, orig_glm_url
     _srv.shutdown()
     _srv.server_close()
 

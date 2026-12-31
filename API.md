@@ -3,8 +3,7 @@
 VLSH 的 HTTP 接口。全部挂在同一个端口上（默认 **8921**），
 请求和响应都是 JSON，字段名用 camelCase。
 
-> 本文件由 `serve.py` 的实际代码生成核对过 —— 110 个路由，与源码一一对应。
-> 改接口时请同步改这里。
+> 主要路由对照 `serve.py` 维护，不代表完整 OpenAPI 契约。`_ROUTES` 注册 180 个处理器（含页面与 API，不含仅存在于运行期映射表的接口）；新增或更改接口时请核对实际路由和请求结构。
 
 ---
 
@@ -307,7 +306,7 @@ Authorization: Bearer <token>
 
 ### `GET` / `POST /api/me/ai-provider` — **需登录**
 
-读/写「我用哪个 AI 后端」（`glm`、`deepseek`、`claude`、`gpt`，及标记 `reason=pending` 的七个待开通模型）。只有 `available=true` 的付费引擎可选择；Claude/GPT 需累计赞助严格大于 ¥50（站长/管理员例外），未授权选择返回 403。`/api/ai/status` 返回各供应商的 `available`、`reason` 以及模型名，不返回密钥。待开通模型当前上游返回 `model_not_found`，不能选择或调用。
+读/写「我用哪个 AI 后端」：`glm` 或 `deepseek`。DeepSeek 需赞助（站长与管理员例外），未授权选择返回 403。`/api/ai/status` 只返回 GLM-4.7-Flash、DeepSeek V4.1-Flash 的 `available`、`reason`、模型名与脱敏提示，不返回密钥。历史偏好归位到默认模型；其他渠道拒绝。
 
 ### `POST /api/bookmark` — **需登录**
 
@@ -767,8 +766,8 @@ GitHub 拉不到时会返回上次的数据并标 `stale: true`。
 | `DELETE /api/admin/user?id=` | 删用户 |
 | `GET /api/admin/logs` | 操作日志（`limit` `level` `after`） |
 | `POST /api/admin/logs/clear` | 清日志 |
-| `POST /api/admin/ai` | 改 AI 配置（`api_key` `ds_api_key` `ai_api_key`；`clear_ai_api_key` 清除聚合渠道 Key）。仅 owner，密钥不回显 |
-| `POST /api/admin/ai/test` | 测试某个后端能否调通；Claude/GPT 核对实际模型，不回退 GLM |
+| `POST /api/admin/ai` | 配置 GLM-4.7-Flash 和 DeepSeek V4.1-Flash（`api_key`、`ds_api_key`、`models` 固定为 `glm-4.7-flash`、`default_provider` 仅两家）。仅 owner，密钥不回显，旧渠道字段不导入 |
+| `POST /api/admin/ai/test` | 测试 `glm` 或 `deepseek`；未知渠道拒绝，DeepSeek 核对实际模型，不回退 GLM |
 | `POST /api/admin/purge` | 清缓存 |
 | `POST /api/admin/clear` | 危险操作，要传 `confirm` |
 
