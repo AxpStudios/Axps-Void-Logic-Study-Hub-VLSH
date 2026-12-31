@@ -179,14 +179,26 @@ def _list_locked(uid):
         "SELECT * FROM ai_api_keys WHERE uid=? ORDER BY createdAt DESC", (uid,))]
 
 
+def _unlimited(uid):
+    """Only the site owner's wallet is unlimited; admins and sponsors stay bounded."""
+    try:
+        import accounts
+        user = accounts.load_users().get(uid)
+        return bool(user and accounts.role_of(str(user.get("name") or "")) == "owner")
+    except Exception:
+        return False
+
+
 def account(uid):
     _schema()
+    unlimited = _unlimited(uid)
     with db._write_lock:
         total, bal, keys = _list_locked(uid)
     prices = {p: {"model": _price_model(p), "input": format(v/Decimal(1000), "f"), "output": format(v/Decimal(1000), "f"), "unit": "CNY per million tokens"} for p, v in RATE_UNITS.items()}
-    # Only return unsettled funds which can still be consumed; never expose a raw bearer token.
+    # Usage is still metered; unlimited only says the wallet does not block calls.
+    available = "unlimited" if unlimited else _format_micros(bal)
     return {"wallet": {"sponsorCredit": _format_micros(total), "balance": _format_micros(bal),
-                      "available": _format_micros(bal), "unit": "CNY", "prices": prices},
+                      "available": available, "unlimited": unlimited, "unit": "CNY", "prices": prices},
             "keys": keys}
 
 
@@ -335,7 +347,7 @@ def reserve(uid, provider, ms, max_tokens, model, temperature):
         completion_max = int(max_tokens)
         # 上游 usage 在调用结束前不可知，所以整次上限先冻结；完成时按实际用量结算、释放多余部分。
         worst = max(1, _needed(int(prompt_max), _quote_units(provider), int(completion_max)))
-        if worst > balance:
+        if not _unlimited(uid) and worst > balance:
             raise ValueError("API 余额不足")
         c.execute("INSERT INTO ai_api_reservations(id,uid,keyId,provider,model,reserved,promptMax,completionMax,maxTokens,temperature,status,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                   (rid, uid, getattr(_current_key, "value", ""), provider, model, worst, prompt_max, completion_max, max_tokens, temperature, "held", now))
@@ -374,7 +386,8 @@ def _settle(uid, rid, written, price, meta, usage, protocol, text=""):
         row = c.execute("SELECT * FROM ai_api_reservations WHERE id=? AND uid=? AND status='held'", (rid, uid)).fetchone()
         if row is None:
             return 0, 0, 0
-        cost = min(cost, max(0, _balance(c, uid) + int(row["reserved"])))
+        if not _unlimited(uid):
+            cost = min(cost, max(0, _balance(c, uid) + int(row["reserved"])))
         cursor = c.execute("UPDATE ai_api_reservations SET status='settled',promptTokens=?,completionTokens=?,charged=?,settledAt=? WHERE id=? AND uid=? AND status='held'", (p, o, cost, _now(), rid, uid))
         if not cursor.rowcount:
             return 0, 0, 0

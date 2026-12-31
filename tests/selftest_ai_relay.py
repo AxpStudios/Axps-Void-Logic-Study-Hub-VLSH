@@ -152,6 +152,30 @@ class RelayTests(unittest.TestCase):
         self.assertIsNone(relay.complete(req, ""))
         self.assertEqual(relay._balance(db._connect(), self.uid), 1000000)
 
+    def test_unlimited_applies_to_owner_only_and_keeps_usage_metered(self):
+        db._connect().execute("UPDATE sponsors SET total_yuan=0 WHERE uid=?", (self.uid,))
+        for name, role in (("qa_owner", "owner"), ("qa_admin", "admin"), ("qa_ordinary", None)):
+            with self.subTest(role=role):
+                accounts.save_users({self.uid: {"id": self.uid, "name": name, "hash": "x", "salt": "x"}})
+                old_role = accounts.role_of
+                accounts.role_of = lambda n, role=role: role if n == name else None
+                try:
+                    wallet = relay.account(self.uid)["wallet"]
+                    unlimited = role == "owner"
+                    self.assertIs(wallet["unlimited"], unlimited)
+                    self.assertEqual(wallet["available"], "unlimited" if unlimited else wallet["balance"])
+                    if unlimited:
+                        req = self.get(model="deepseek-flash", max_tokens=128)
+                        res = relay.complete(req, "ok", usage={"prompt_tokens": 100000, "completion_tokens": 100000})
+                        self.assertEqual(res["cost"], 24000)
+                        self.assertEqual(relay.history(self.uid)[0]["cost"], 24000)
+                        self.assertEqual(relay.account(self.uid)["wallet"]["balance"], "-0.024000")
+                        self.assertIsNone(relay.complete(req, "again"))
+                    else:
+                        self.assertIn("余额不足", relay.prepare(self.token, self.body(), "openai")[2])
+                finally:
+                    accounts.role_of = old_role
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

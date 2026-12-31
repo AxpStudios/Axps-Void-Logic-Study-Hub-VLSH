@@ -19,6 +19,7 @@ import ai_relay as relay
 import ai_summary as ai
 import db
 import serve
+import accounts
 
 
 class RelayHTTP(unittest.TestCase):
@@ -27,8 +28,13 @@ class RelayHTTP(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='t_ai_relay_http_')
         cls.saved = {name: getattr(mod, name) for mod, name in (
             (db, 'DATA_DIR'), (db, 'DB_FILE'), (ai, 'load_config'), (ai, '_stream_openai'),
-            (serve.Handler, '_user'))}
+            (serve.Handler, '_user'), (accounts, 'USERS_FILE'), (accounts, 'ADMINS_FILE'),
+            (accounts, 'DATA_ROOT'), (accounts, 'DATA_DIR'))}
         db.DATA_DIR, db.DB_FILE = cls.tmp.name, str(Path(cls.tmp.name) / 'forum.db')
+        accounts.DATA_ROOT = cls.tmp.name
+        accounts.DATA_DIR = str(Path(cls.tmp.name) / 'data')
+        accounts.USERS_FILE = str(Path(cls.tmp.name) / 'data' / 'users.json')
+        accounts.ADMINS_FILE = str(Path(cls.tmp.name) / 'admins.json')
         connection = getattr(db._local, 'conn', None)
         if connection:
             connection.close()
@@ -82,7 +88,8 @@ class RelayHTTP(unittest.TestCase):
             db._local.conn.close()
             delattr(db._local, 'conn')
         for (mod, name), value in zip(((db, 'DATA_DIR'), (db, 'DB_FILE'), (ai, 'load_config'),
-                                      (ai, '_stream_openai'), (serve.Handler, '_user')), cls.saved.values()):
+                                      (ai, '_stream_openai'), (serve.Handler, '_user'), (accounts, 'USERS_FILE'),
+                                      (accounts, 'ADMINS_FILE'), (accounts, 'DATA_ROOT'), (accounts, 'DATA_DIR')), cls.saved.values()):
             setattr(mod, name, value)
         db._initialized = False
         cls.tmp.cleanup()
@@ -193,6 +200,34 @@ class RelayHTTP(unittest.TestCase):
         body = {'model':model,'messages':[{'role':'user','content':'hi'}],'max_tokens':32}
         if stream: body.update(stream=True, stream_options={'include_usage':True})
         return body
+
+    def test_owner_wallet_stays_unlimited_with_zero_balance(self):
+        from unittest.mock import patch
+        payload = self.wire('deepseek-flash')
+        accounts._save(accounts.ADMINS_FILE, {})
+        accounts._save(accounts.USERS_FILE, {})
+        db._connect().execute("UPDATE sponsors SET total_yuan=0 WHERE uid=?", (self.uid,))
+        db._connect().execute("UPDATE ai_api_wallet_events SET amount=0 WHERE uid=?", (self.uid,))
+        self.assertEqual(self.request('/v1/chat/completions', payload)[0], 402)
+        accounts._save(accounts.USERS_FILE, {self.uid: {'id': self.uid, 'name': 't_relay_owner', 'hash': 'x', 'salt': 'x'}})
+        accounts._save(accounts.ADMINS_FILE, {'owner': 't_relay_owner'})
+        before = self.balance()
+        code = self.request('/v1/chat/completions', payload)[0]
+        self.assertEqual(code, 200)
+        self.assertEqual(before - self.balance(), 24000)
+        self.assertEqual(relay.history(self.uid)[0]['cost'], 24000)
+        self.assertEqual(relay.account(self.uid)['wallet']['available'], 'unlimited')
+        # An admin or sponsor with a same-named account must not inherit it.
+        accounts._save(accounts.ADMINS_FILE, {'names': ['t_relay_owner']})
+        accounts._save(accounts.USERS_FILE, {self.uid: {'id': self.uid, 'name': 't_relay_owner', 'hash': 'x', 'salt': 'x'}})
+        db._connect().execute('UPDATE sponsors SET total_yuan=0 WHERE uid=?', (self.uid,))
+        db._connect().execute('UPDATE ai_api_wallet_events SET amount=0 WHERE uid=?', (self.uid,))
+        # Ensure the ordinary account has no reserved/held funds after the
+        # earlier owner call, then verify a zero-credit non-owner is refused.
+        db._connect().execute('UPDATE ai_api_wallet_events SET amount=0 WHERE uid=?', (self.uid,))
+        with patch.object(accounts, 'role_of', return_value='admin'), patch.object(accounts, 'admins', return_value=['t_relay_owner']):
+            self.assertFalse(relay._unlimited(self.uid))
+            self.assertEqual(self.request('/v1/chat/completions', payload)[0], 402, 'balance=%s unlimited=%s' % (self.balance(), relay.account(self.uid)['wallet']['unlimited']))
 
     def test_unauthenticated_and_key_ownership(self):
         self.assertEqual(self.request('/api/me/ai-api', bearer='not-a-browser-session', headers={'authorization': 'Bearer not-a-browser-session'})[0], 401)
