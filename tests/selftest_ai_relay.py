@@ -135,6 +135,14 @@ class RelayTests(unittest.TestCase):
         self.assertIsNone(relay.resolve(self.token, touch=False))
 
     def test_anthropic_text_normalization_and_alias(self):
+        models = relay.model_list()
+        self.assertEqual([m["id"] for m in models], ["glm-4.7-flash", "DeepSeek-V4.1-Flash"])
+        for alias in ("DeepSeek-V4.1-Flash", "deepseek-v4.1-flash", "deepseek-flash", "claude-vlsh-deepseek", "claude-deepseek-flash"):
+            _, req, err = relay.prepare(self.token, {"model": alias, "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]}, "anthropic")
+            self.assertIsNone(err)
+            self.assertEqual(req["provider"], "deepseek")
+            self.assertEqual(req["model"], "deepseek-flash")
+            self.assertEqual(req["price"], relay._quote_units("deepseek"))
         _, req, err = relay.prepare(self.token, {"model":"claude-vlsh-glm", "system":"Be concise",
             "messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}], "max_tokens":42}, "anthropic")
         self.assertIsNone(err)

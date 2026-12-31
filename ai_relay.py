@@ -31,10 +31,16 @@ def _price_model(provider):
     return {"glm": "glm-4.7-flash", "deepseek": "deepseek-flash"}[provider]
 
 
+def public_model(provider):
+    return {"glm": "glm-4.7-flash", "deepseek": "DeepSeek-V4.1-Flash"}[provider]
+
+
 def provider_for(model):
     name = (model or "").strip().lower()
     return {"glm-4.7-flash": "glm", "vlsh-glm": "glm", "deepseek-flash": "deepseek",
-            "vlsh-deepseek": "deepseek", "claude-vlsh-glm": "glm", "claude-vlsh-deepseek": "deepseek"}.get(name, "")
+            "deepseek-v4.1-flash": "deepseek", "vlsh-deepseek": "deepseek",
+            "claude-vlsh-glm": "glm", "claude-vlsh-deepseek": "deepseek",
+            "claude-deepseek-flash": "deepseek"}.get(name, "")
 
 
 def _schema():
@@ -292,8 +298,9 @@ def parse_chat(body, protocol, endpoint_model):
         model = _price_model(provider)
     else:
         provider = provider_for(model)
+        model = _price_model(provider) if provider else model
     if not provider:
-        raise ValueError("未知模型，仅支持 glm-4.7-flash 与 deepseek-flash")
+        raise ValueError("未知模型，仅支持 glm-4.7-flash 与 DeepSeek-V4.1-Flash")
     if body.get("tools") or body.get("functions") or body.get("tool_choice"):
         raise ValueError("不支持工具调用")
     ms = body.get("messages")
@@ -490,5 +497,6 @@ def ask_once(cfg, req, key, timeout):
 
 
 def model_list():
-    return [{"id": _price_model(p) if p == "glm" else "claude-" + _price_model(p), "provider": p, "model": _price_model(p), "price": format(RATE_UNITS[p]/Decimal(1000), "f"), "currency": "CNY", "price_unit": "per million tokens",
+    aliases = {"glm": "glm-4.7-flash", "deepseek": "DeepSeek-V4.1-Flash"}
+    return [{"id": aliases[p], "provider": p, "model": _price_model(p), "price": format(RATE_UNITS[p]/Decimal(1000), "f"), "currency": "CNY", "price_unit": "per million tokens",
              "context_window": MAX_TEXT, "max_output_tokens": MAX_TOKENS, "image_input": p == "deepseek"} for p in ("glm", "deepseek")]

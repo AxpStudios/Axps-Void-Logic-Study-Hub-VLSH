@@ -236,13 +236,19 @@ class RelayHTTP(unittest.TestCase):
         self.assertEqual(self.request('/v1/models', token='vls-not-issued')[0], 401)
         self.assertEqual(self.request('/v1/models', token='') [0], 401)
 
+    def test_models_publish_the_deepseek_display_name(self):
+        code, _, raw = self.request('/v1/models', headers={'x-api-key': self.token})
+        self.assertEqual(code, 200)
+        self.assertEqual([m['id'] for m in json.loads(raw)['data']], ['glm-4.7-flash', 'DeepSeek-V4.1-Flash'])
+
     def test_both_protocols_and_nonstream_exact_ledger(self):
-        for protocol, path, model in (('openai','/v1/chat/completions','glm-4.7-flash'),('anthropic','/v1/messages','claude-vlsh-deepseek')):
+        for protocol, path, model in (('openai','/v1/chat/completions','glm-4.7-flash'),('anthropic','/v1/messages','DeepSeek-V4.1-Flash')):
             with self.subTest(protocol=protocol):
                 payload = self.wire(model)
                 before = self.balance(); code, ct, raw = self.request(path,payload,headers={'anthropic-version':'2023-06-01'} if protocol=='anthropic' else None)
                 self.assertEqual((code,ct), (200,'application/json'), raw)
                 d=json.loads(raw); self.assertTrue('first second' in (' '.join(x.get('text','') for x in d.get('content',[])) if protocol=='anthropic' else d['choices'][0]['message']['content']))
+                if protocol == 'anthropic': self.assertEqual(d['model'], 'DeepSeek-V4.1-Flash')
                 self.assertEqual(len(self.calls), 1); self.assertEqual(self.calls[0][1], 'glm-4.7-flash' if protocol == 'openai' else 'deepseek-flash')
                 self.assertEqual(self.calls[0][2], None if protocol == 'openai' else 'none')
                 delta=before-self.balance(); self.assertGreater(delta, 0)

@@ -5605,7 +5605,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """Proxy one selected provider without fallback to another account tier."""
         cfg = ai.load_config()
         provider = req["provider"]
-        public_id = (endpoint_model if protocol == "anthropic" else req["model"])
+        public_id = ai_relay.public_model(provider)
         call_id = ("msg_" if protocol == "anthropic" else "chatcmpl-") + req["reservation"][3:]
         key_field = "api_key" if provider == "glm" else "ds_api_key"
         key = (cfg.get(key_field) or "").strip()
