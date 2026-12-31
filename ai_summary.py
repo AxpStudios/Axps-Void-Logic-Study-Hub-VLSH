@@ -537,7 +537,7 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
                 usage_out.clear()
                 usage_out.update({"prompt_tokens": usage.get("prompt_tokens") or usage.get("input_tokens") or 0,
                                   "completion_tokens": usage.get("completion_tokens") or usage.get("output_tokens") or 0,
-                                  "has_text": bool(usage_out.get("has_text"))})
+                                  "has_text": bool(usage_out.get("has_text") or usage_out.get("_text_len"))})
             choices = obj.get("choices") or []
             if not choices:
                 continue
@@ -547,6 +547,7 @@ def _stream_openai(url, model, key, messages, max_tokens, temperature, timeout,
                 yield ("text", piece)
                 if usage_out is not None:
                     usage_out["has_text"] = True
+                    usage_out["_text_len"] = usage_out.get("_text_len", 0) + len(piece)
             if choices[0].get("finish_reason") and usage_out is not None:
                 usage_out["finish_reason"] = choices[0]["finish_reason"]
             if (not piece and model == "glm-4.7-flash" and delta.get("reasoning_content")

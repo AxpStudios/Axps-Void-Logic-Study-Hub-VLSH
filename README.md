@@ -136,7 +136,7 @@ DeepSeek thinking mode is switched off (`reasoning_effort: "none"`): reasoning t
 | Feature | Detail |
 |---------|--------|
 | AI Pro+ chat | Multi-turn, streaming, history persisted; optional **Socratic mode** — no direct answers, step-by-step questioning |
-| AI Pro+ toolbar | A 13-card grid: chat, study planner, translate, dictionary, mistake analysis, concept comparison, polish, forum Q&A, pair programming, daily challenge, essay feedback, smart quiz papers, study roadmap. Translation and dictionary always use GLM |
+| AI Pro+ toolbar | A 14-card grid: chat, study planner, translate, dictionary, mistake analysis, concept comparison, polish, forum Q&A, pair programming, daily challenge, API extension, essay feedback, smart quiz papers, study roadmap. Translation and dictionary always use GLM |
 | Article summary | Cached per post; invalidated by content fingerprint |
 | Study tools | Quiz, flashcards, keywords, related posts, translate — one click from any post |
 | Study planner | 1–100 days, generated in 7-day chunks, optional web lookup |
@@ -218,7 +218,7 @@ browser → fetch('/api/xxx') → serve.py Handler
   └─ _send_compressed(): gzip (≥1KB, when accepted) + ETag/304 + Cache-Control
 ```
 
-- Routes are registered at import time by the `@route(method, path)` decorator into the `_ROUTES` dict — 137 routes, no framework, plain lookup.
+- Routes are registered at import time by the `@route(method, path)` decorator into the `_ROUTES` dict — 183 registered routes, no framework, plain lookup.
 - Every response is `{"ok": true, ...}` / `{"ok": false, "error": "..."}`; HTTP status follows the semantics (400/401/403/404/429/502).
 - Static serving goes through `translate_path` whitelist: `.py` / `.pyc` / `.db` / `.json` can never be fetched, `realpath` blocks traversal.
 
@@ -391,15 +391,15 @@ VLSH/
 └── ai_config.json      AI keys (git-ignored)
 ```
 
-**Code size:** 26 root-level Python files (backend plus launcher) / 20,386 lines; `forum.html` 12,425 lines.
-53 modules matching `tests/selftest*.py`, 11,159 lines. Source counts exclude data and generated artifacts.
+**Code size:** 27 root-level Python files (backend plus launcher) / 21,145 lines; `forum.html` 12,493 lines.
+55 modules matching `tests/selftest*.py`, 11,576 lines. Source counts exclude data and generated artifacts.
 
 ### Module reference
 
 | Module | Lines | What it does |
 |--------|-------|--------------|
-| `serve.py` | 6,119 | HTTP server, 180 registered handlers (API and page routes), auth, gzip/ETag, SSE, static whitelist, loopback listeners |
-| `db.py` | 5,113 | All SQLite access (187 function/class definitions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights/revisions/collections/follows/tokens |
+| `serve.py` | 6,394 | HTTP server, 183 registered handlers (API and page routes), auth, gzip/ETag, SSE, static whitelist, loopback listeners |
+| `db.py` | 5,115 | All SQLite access (187 function/class definitions): posts/replies/user data/cache/SRS/points/badges/sponsorship/daily/insights/revisions/collections/follows/tokens |
 | `accounts.py` | ~1,200 | users.json account store, password hashing, tokens, email codes, admin roles, profile settings (approximate) |
 | `ai_summary.py` | 692 | Model call layer (GLM-4.7-Flash/DeepSeek V4.1-Flash only), rate limits, provider list, DeepSeek web search |
 | `ai_tools.py` | ~716 | Post tools: quiz, cards, keywords, related, translate, dictionary, variants, examples |
@@ -420,7 +420,7 @@ VLSH/
 
 ## Data Model
 
-SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). The reference database has **48 user tables**, including both daily tables; excluding SQLite internals and FTS shadow tables:
+SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). The reference database has **50 repository table definitions** (not counting SQLite internals and FTS shadow tables; an initialized database is authoritative; 4 additional API ledger tables are included):
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
@@ -434,6 +434,7 @@ SQLite in WAL mode; the database lives in `VLSH/data/forum.db` (git-ignored). Th
 | AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | Unified cache, usage, chats, search counts |
 | Profile / feedback | `user_ai_profile` `ai_feedback` `study_roadmaps` `user_profile_quota` `user_daily_picks` | Learner profile, essay feedback, study roadmaps, daily quota, daily picks cache |
 | Sponsorship | `subscriptions` `sponsors` `sponsor_claims` | Subscriptions / sponsorships / claims |
+| API extension | `ai_api_keys` `ai_api_wallet_events` `ai_api_reservations` `ai_api_usage` | Personal keys (hashes only), wallet ledger, reservations and usage |
 | External cache | `word_cache` `github_cache` | Word examples / repo summaries (keyed cache) |
 | Other | `notifications` `meta` `mindmaps` `focus_sessions` … | Notifications, key-value meta, mind maps, focus sessions |
 
@@ -563,7 +564,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 | `admins.json` | No | Admin list |
 | `assets/` | Yes | Icons (favicon, PWA icons), brand vectors (`brand/`), self-hosted fonts and licences (`fonts/`) |
 | `vendor/` | Yes | KaTeX, highlight.js, Mermaid (offline) |
-| `tests/` | Yes | 53 `selftest*.py` modules (11,159 lines including compatibility entry points) |
+| `tests/` | Yes | 55 `selftest*.py` modules (11,576 lines including compatibility entry points) |
 | `tools/` | Yes | Dev tools: push, package, cleanup, migrate |
 
 ### Code style
@@ -576,7 +577,7 @@ Test scripts register accounts with fixed prefixes (`t_` `pol_` `img_` `e2e` `ow
 
 ## Testing
 
-53 `selftest*.py` modules, including the two-model contract and compatibility entry points. Source counts do not imply that every assertion in every suite was executed for this release:
+55 `selftest*.py` modules, including the two-model contract, API billing tests and compatibility entry points. Source counts do not imply that every assertion in every suite was executed for this release:
 
 ```bash
 python tests/selftest.py              # core smoke

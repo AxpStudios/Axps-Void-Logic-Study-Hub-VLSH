@@ -583,6 +583,21 @@
         <button data-t="feedback">作文批改</button>
         <button data-t="paper">智能组卷</button>
         <button data-t="roadmap">学习路线图</button>
+        <button data-t="api">API 扩展</button>
+      </div>
+      <div class="ai365-pane" data-pane="api">
+        <div class="ai-api-head">
+          <div><b>AI 扩展 API</b><div class="hint">赞助额度用于 API 按量计费，独立于站内每日上限。GLM ¥0.02 / 百万 tokens，DeepSeek ¥0.12 / 百万 tokens（输入、输出同价）。</div></div>
+          <div>API 余额 <b id="aiApiBalance">—</b> CNY <button type="button" class="btn btn-sm" id="btnAiApiRefresh">刷新</button></div>
+        </div>
+        <div class="row2 ai-api-create">
+          <div class="field"><label for="aiApiKeyName">新 Key 名称（仅创建时显示明文一次）</label><input id="aiApiKeyName" type="text" maxlength="60" placeholder="例如：本地 Python 脚本"></div>
+          <button type="button" class="btn btn-primary" id="btnAiApiCreate">生成 API Key</button>
+        </div>
+        <div id="aiApiNewKey" class="ai-api-credential" hidden></div>
+        <div id="aiApiKeys"></div>
+        <div id="aiApiHistory"></div>
+        <div class="hint ai-api-endpoints">Base URL：<code id="aiApiBase"></code> · 兼容 OpenAI（<code>/v1/chat/completions</code>）和 Anthropic（<code>/v1/messages</code>），模型 <code>glm-4.7-flash</code> / <code>deepseek-flash</code>。仅支持文本、非流式或标准 SSE 输出；工具调用暂不支持。免费 GLM 与赞助解锁的 DeepSeek 规则不变。余额不足时拒绝新一轮请求；可在下方「刷新」余额与请求记录。</div>
       </div>
 
       <!-- 学习计划 -->
@@ -5073,6 +5088,7 @@ vague | adj. 模糊的"></textarea>
     { id: 'feedback', ico: '📝', ttl: 'AI 作文批改', dsc: '结构、论据、语言、改进版' },
     { id: 'paper',  ico: '📋', ttl: '智能组卷',  dsc: '按知识点抽题，5-10 题小卷' },
     { id: 'roadmap', ico: '🗺️', ttl: '学习路线图', dsc: '4 周路线 + 每周任务 + 打勾进度' },
+    { id: 'api', ico: '🔑', ttl: 'API 扩展', dsc: '个人 Key、赞助 API 余额、OpenAI / Anthropic 接口' },
   ];
 
   function aiProRenderGrid() {
@@ -5130,7 +5146,59 @@ vague | adj. 模糊的"></textarea>
       b.classList.toggle('on', b.dataset.t === tab));
     document.querySelectorAll('.ai365-pane').forEach(p =>
       p.classList.toggle('on', p.dataset.pane === tab));
+    if (tab === 'api') loadAiApi().catch(function (e) { toast(e.message || '余额加载失败', true); });
   }
+
+  async function loadAiApi() {
+    const r = await api('/api/me/ai-api');
+    if (!r.ok) { throw new Error(r.error || '余额加载失败'); }
+    const w = r.wallet || {};
+    $('aiApiBalance').textContent = w.available ?? w.balance ?? '—';
+    $('aiApiBase').textContent = location.origin;
+    $('aiApiKeys').innerHTML = (r.keys || []).length ? (r.keys || []).map(function (k) {
+      return '<div class="ai-api-row"><span><b>' + esc(k.name) + '</b> · <code>' + esc(k.prefix) + '…</code>' +
+        (k.revokedAt ? ' · 已撤销' : ' · 已用 ¥' + ((Number(k.spentTotal) || 0) / 1000000).toFixed(6)) + '</span>' +
+        (k.revokedAt ? '' : '<button type="button" class="btn btn-sm" data-ai-revoke="' + esc(k.id) + '">撤销</button>') + '</div>';
+    }).join('') : '<div class="hint">还没有 API Key，可创建后复制到其他客户端。</div>';
+    $('aiApiKeys').querySelectorAll('[data-ai-revoke]').forEach(function (b) {
+      b.onclick = async function () {
+        if (!confirm('撤销后该 Key 会立即失效，确定吗？')) return;
+        b.disabled = true;
+        const z = await api('/api/me/ai-api/keys/revoke', { method: 'POST', body: { id: b.dataset.aiRevoke } });
+        if (!z.ok) toast(z.error || '撤销失败', true);
+        try { await loadAiApi(); } catch (e) { toast(e.message || '余额加载失败', true); }
+      };
+    });
+    $('aiApiHistory').innerHTML = (r.history || []).length ? '<b>最近请求</b>' + r.history.map(function (it) {
+      return '<div class="ai-api-row"><span>' + esc(it.model) + ' · 入 ' + Number(it.inputTokens || 0) + ' / 出 ' + Number(it.outputTokens || 0) + ' tokens</span><span>¥' + ((Number(it.cost) || 0) / 1000000).toFixed(6) + '</span></div>';
+    }).join('') : '';
+  }
+  if ($('btnAiApiCreate')) $('btnAiApiCreate').onclick = async function () {
+    const b = this, out = $('aiApiNewKey');
+    b.disabled = true;
+    try {
+      const r = await api('/api/me/ai-api/keys', { method: 'POST', body: { name: $('aiApiKeyName').value } });
+      if (!r.ok) { toast(r.error || '生成失败', true); return; }
+      const key = r.key || {};
+      out.hidden = false;
+      out.innerHTML = '<div class="hint">只显示这一次，请立即复制保存：</div><code id="aiApiKeyPlain"></code><button type="button" class="btn btn-sm" id="btnAiApiCopy">复制 Key</button>';
+      $('aiApiKeyPlain').textContent = key.key;
+      $('aiApiKeyName').value = '';
+      $('btnAiApiCopy').onclick = function () {
+        navigator.clipboard.writeText(key.key).then(function () { toast('已复制'); }).catch(function () { toast('复制失败，请手动选择上方 Key', true); });
+      };
+      if (r.wal) $('aiApiBalance').textContent = r.wal.balance;
+      // Keep the newly created (possibly now inactive) key visible below its
+      // one-time credential. Do not recreate the credential while refreshing.
+      try { await loadAiApi(); } catch (e) { toast(e.message || 'API 列表刷新失败', true); }
+    } finally { b.disabled = false; }
+  };
+  if ($('btnAiApiRefresh')) $('btnAiApiRefresh').onclick = async function () {
+    this.disabled = true;
+    try { await loadAiApi(); toast('API 余额已刷新'); }
+    catch (e) { toast(e.message || '余额加载失败', true); }
+    finally { this.disabled = false; }
+  };
 
   // ---- 学习计划
   async function a365Plan() {

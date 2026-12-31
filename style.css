@@ -5761,8 +5761,17 @@ body[data-layout="phone"] .pomo-panel .pomo-acts .btn { width: 100%; }
 @media (orientation: landscape) and (max-height: 480px) {
   body[data-layout="phone"] .logo { min-width: 0; }
   body[data-layout="phone"] .post-card { grid-template-columns: 30px minmax(0, 1fr); }
-  body[data-layout="tablet"] header.topbar { padding-top: 7px; padding-bottom: 7px; }
+body[data-layout="tablet"] header.topbar { padding-top: 7px; padding-bottom: 7px; }
 }
+
+.ai-api-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ai-api-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+.ai-api-create { align-items: end; }
+.ai-api-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid rgba(100,125,160,.16); }
+.ai-api-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ai-api-credential { padding: 12px; border-radius: 12px; background: rgba(15,111,210,.08); margin: 10px 0; }
+.ai-api-credential code { display: block; margin: 8px 0; white-space: normal; overflow-wrap: anywhere; user-select: all; }
+.ai-api-endpoints { margin-top: 12px; overflow-wrap: anywhere; line-height: 1.7; }
 
 /* ---- 5. 触屏设备：统一 44px 点击热区、取消 hover 位移、表单字体防缩放 ---- */
 @media (hover: none), (pointer: coarse) {

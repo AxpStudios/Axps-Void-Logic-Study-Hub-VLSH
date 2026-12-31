@@ -26,7 +26,9 @@ import secrets
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(HERE, "data")
+# Test servers may isolate all runtime state; normal installs keep the same location.
+_TEST_ROOT = os.environ.get("VLSH_DATA_ROOT", "").strip() if os.environ.get("ASS_TEST_MODE") == "1" else ""
+DATA_DIR = os.path.join(os.path.abspath(_TEST_ROOT), "data") if _TEST_ROOT else os.path.join(HERE, "data")
 DB_FILE = os.path.join(DATA_DIR, "forum.db")
 
 # 每个线程一个连接（sqlite3 连接不是线程安全的）

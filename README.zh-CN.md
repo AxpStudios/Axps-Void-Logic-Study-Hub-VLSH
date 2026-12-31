@@ -136,7 +136,7 @@ DeepSeek 关闭了思考模式（`reasoning_effort: "none"`）：思考 token �
 | 功能 | 说明 |
 |------|------|
 | AI Pro+ 对话 | 多轮、流式输出、历史持久化；可开「苏格拉底模式」——不直接给答案，分步提问引导 |
-| AI Pro+ 工具栏 | 13 个工具卡片网格：AI 对话、学习计划、AI 翻译、AI 查词、错题分析、概念对比、写作润色、问论坛、结对编程、每日一题、作文批改、智能组卷、学习路线图。翻译和查词固定走 GLM |
+| AI Pro+ 工具栏 | 14 个工具卡片网格：AI 对话、学习计划、AI 翻译、AI 查词、错题分析、概念对比、写作润色、问论坛、结对编程、每日一题、作文批改、智能组卷、学习路线图、API 扩展。翻译和查词固定走 GLM |
 | 文章摘要 | 按帖子缓存，内容指纹变化自动失效 |
 | 学习工具 | 出题、复习卡片、关键词、相关推荐、翻译 —— 任意帖子一键调用 |
 | 学习计划 | 1–100 天，按 7 天分批生成，可选联网查资料 |
@@ -218,7 +218,7 @@ AI 管理后台可对 GLM 和 DeepSeek 分别做连通测试（仅管理员；�
   └─ _send_compressed()：gzip（≥1KB 且客户端支持）+ ETag/304 + Cache-Control
 ```
 
-- 路由表是 `@route(method, path)` 装饰器在 import 时注册的 `_ROUTES` 字典 —— 137 个路由，**不走框架**，直接匹配。
+- 路由表是 `@route(method, path)` 装饰器在 import 时注册的 `_ROUTES` 字典 —— 183 个注册路由，**不走框架**，直接匹配。
 - 所有响应统一 `{"ok": true, ...}` / `{"ok": false, "error": "..."}`；HTTP 状态码跟着语义走（400/401/403/404/429/502）。
 - 静态文件走 `translate_path` 白名单：`.py` / `.pyc` / `.db` / `.json` 永远拿不到，`realpath` 防路径穿越。
 
@@ -382,7 +382,7 @@ VLSH/
 ├── web_search.py       联网检索
 ├── attachments.py      上传校验与存储
 ├── launch.py / .start.*  多平台启动入口
-├── tests/              53 个自测模块（含兼容入口）
+├── tests/              55 个自测模块（含兼容入口）
 ├── tools/              开发工具（推送、打包、清理、迁移）
 ├── assets/             图标、品牌矢量素材、本地字体
 ├── vendor/             第三方库（KaTeX、highlight.js、Mermaid）
@@ -391,15 +391,15 @@ VLSH/
 └── ai_config.json      AI 密钥（git 忽略）
 ```
 
-**代码规模：** 26 个根级 Python 文件（后端与启动器）/ 20,386 行；`forum.html` 12,425 行，
-`tests/selftest*.py` 53 个模块 / 11,159 行。以上是源码计数，不含数据与生成文件。
+**代码规模：** 27 个根级 Python 文件（后端与启动器）/ 21,145 行；`forum.html` 12,493 行，
+`tests/selftest*.py` 55 个模块 / 11,576 行。以上是源码计数，不含数据与生成文件。
 
 ### 模块职责速查
 
 | 模块 | 行数 | 干什么 |
 |------|------|--------|
-| `serve.py` | 6,119 | HTTP 服务、180 个已注册处理器（API 与页面，不代表 180 个独立 JSON API）、鉴权、gzip/ETag、SSE、静态白名单、回环监听 |
-| `db.py` | 5,113 | 所有 SQLite 读写（187 个函数/类定义）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察/版本/合集/关注/Token |
+| `serve.py` | 6,394 | HTTP 服务、183 个已注册处理器（API 与页面，不代表 180 个独立 JSON API）、鉴权、gzip/ETag、SSE、静态白名单、回环监听 |
+| `db.py` | 5,115 | 所有 SQLite 读写（187 个函数/类定义）：帖子/回复/用户数据/缓存/SRS/积分/徽章/赞助/每日一题/洞察/版本/合集/关注/Token |
 | `accounts.py` | ~1,200 | 账号库 users.json、密码哈希、token、邮箱验证码、管理员角色、资料设置（约数） |
 | `ai_summary.py` | 692 | 模型调用层（仅 GLM-4.7-Flash / DeepSeek V4.1-Flash）、限流、模型可用性清单、DeepSeek 联网搜索 |
 | `ai_tools.py` | ~716 | 帖子级工具：出题、复习卡、关键词、相关推荐、翻译、查词、变式题、例句 |
@@ -421,7 +421,7 @@ VLSH/
 
 ## 数据模型
 
-SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。参考库实查为 **48 个用户表**（两张每日表均计入，不含 SQLite 内部表和 FTS shadow 表），按用途分：
+SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。参考库实查为 **50 个仓库表定义**（不含 SQLite 内部表和 FTS shadow 表；实际数量以空库初始化后的 `sqlite_master` 为准，API 账本另有 4 张表），按用途分：
 
 | 组 | 表 | 用途 |
 |----|----|------|
@@ -435,6 +435,7 @@ SQLite，WAL 模式，数据库在 `VLSH/data/forum.db`（git 忽略）。参考
 | AI | `ai_cache` `ai_usage` `ai_chat_turns` `ai_web_searches` `chat_sessions` `chat_messages` | 统一缓存、用量、对话、搜索次数 |
 | 画像 / 批改 | `user_ai_profile` `ai_feedback` `study_roadmaps` `user_profile_quota` `user_daily_picks` | 学习画像、作文批改、学习路线图、刷新配额、按天推荐缓存 |
 | 赞助 | `subscriptions` `sponsors` `sponsor_claims` | 订阅/赞助记录/申请 |
+| API 扩展 | `ai_api_keys` `ai_api_wallet_events` `ai_api_reservations` `ai_api_usage` | 个人 Key（仅存哈希）、余额账本、请求预留和用量 |
 | 外部缓存 | `word_cache` `github_cache` | 单词例句 / 仓库摘要（按 key 缓存） |
 | 其它 | `notifications` `meta` `mindmaps` `focus_sessions` … | 通知、键值元数据、脑图、番茄钟 |
 
@@ -562,7 +563,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 | `admins.json` | 否 | 管理员名单 |
 | `assets/` | 是 | 图标（favicon、PWA 图标）、品牌矢量素材（`brand/`）、本地字体与许可（`fonts/`） |
 | `vendor/` | 是 | KaTeX、highlight.js、Mermaid（离线用） |
-| `tests/` | 是 | 53 个 `selftest*.py` 模块（含兼容入口，共 11,159 行） |
+| `tests/` | 是 | 55 个 `selftest*.py` 模块（含兼容入口，共 11,576 行） |
 | `tools/` | 是 | 推送、打包、清理、迁移等开发工具 |
 
 ### 代码风格
@@ -575,7 +576,7 @@ GitHub OAuth App 在 <https://github.com/settings/developers> 新建，回调填
 
 ## 测试
 
-53 个 `selftest*.py` 模块（含两模型契约与兼容入口）。源码计数不等于本版已执行每一个套件的全部断言：
+55 个 `selftest*.py` 模块（含两模型契约、API 计费测试与兼容入口）。源码计数不等于本版已执行每一个套件的全部断言：
 
 ```bash
 python tests/selftest.py              # 核心冒烟

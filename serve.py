@@ -87,6 +87,7 @@ import attachments as att         # noqa: E402
 import chat_attachments as chat_att # noqa: E402
 import ai365                      # noqa: E402
 import billing                    # noqa: E402
+import ai_relay                   # noqa: E402
 import github_data      # noqa: E402
 import mindmap          # noqa: E402
 import rag                        # noqa: E402
@@ -4826,6 +4827,45 @@ def h_POST_api_backup_restore(app, ctx):
     return app._ok(restored=True, name=name, stats=result)
 
 
+@route("GET", "/api/me/ai-api")
+def h_GET_api_me_ai_api(app, ctx):
+    u = app._need_user()
+    if not u:
+        return None
+    return app._ok(**ai_relay.account(u["id"]), history=ai_relay.history(u["id"]))
+
+
+@route("POST", "/api/me/ai-api/keys")
+def h_POST_api_me_ai_api_keys(app, ctx):
+    u = app._need_user()
+    if not u:
+        return None
+    body = ctx["body"]
+    if not isinstance(body, dict):
+        return app._err("请求格式不正确", 400)
+    name = body.get("name", "")
+    if name is not None and (not isinstance(name, str) or len(name) > 60):
+        return app._err("Key 名称过长", 400)
+    account = ai_relay.account(u["id"])
+    try:
+        key = ai_relay.owner_key(u["id"], name or "VLSH API", max_active=20)
+    except ValueError as error:
+        return app._err(str(error), 400)
+    return app._ok(key={k: v for k, v in key.items() if k != "keyHash"}, wal=account["wallet"])
+
+
+@route("POST", "/api/me/ai-api/keys/revoke")
+def h_POST_api_me_ai_api_key_revoke(app, ctx):
+    u = app._need_user()
+    if not u:
+        return None
+    body = ctx["body"]
+    kid = str(body.get("id") or "") if isinstance(body, dict) else ""
+    if not ai_relay.revoke(u["id"], kid):
+        return app._err("API Key 不存在或已撤销", 404)
+    return app._ok(id=kid)
+
+
 @route("GET", "/api/post/revisions")
 def h_GET_api_post_revisions(app, ctx):
     q, body = ctx["q"], ctx["body"]
@@ -5447,9 +5487,240 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return u
 
     # ---------------------------------------------------------------- routing
+    def _relay_api(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        p = parsed.path
+        segments = [u for u in p.split("/") if u]
+        model_endpoint = (len(segments) == 3 and segments[0] == "v1" and segments[1] == "models" and
+                          segments[2] in ("glm-4.7-flash", "deepseek-flash"))
+        if p in ("/v1/models", "/v1/messages/count_tokens") or model_endpoint:
+            endpoint = p
+        elif segments in (["v1", "chat", "completions"], ["v1", "messages"], ["v1", "models"]):
+            endpoint = p
+        else:
+            return False
+        if endpoint == "/v1/models" and method == "OPTIONS":
+            self._relay_headers(204)
+            self.end_headers()
+            return True
+        if endpoint == "/v1/models" and method != "GET":
+            endpoint = "/v1/messages/count_tokens" if endpoint == "/v1/models" and method == "POST" else endpoint
+        if endpoint == "/v1/chat/completions" and not re.fullmatch(r"(/v1/chat/completions)+", p):
+            return self._relay_error(404, "not_found_error", "接口不存在")
+        if endpoint == "/v1/messages" and not re.fullmatch(r"(/v1/messages)+", p):
+            return self._relay_error(404, "not_found_error", "接口不存在")
+        if endpoint == "/v1/models" and not re.fullmatch(r"(/v1/models)+", p):
+            return self._relay_error(404, "not_found_error", "接口不存在")
+        if model_endpoint and len(segments) + p.count("//") != 3:
+            return self._relay_error(404, "not_found_error", "接口不存在")
+        if endpoint in ("/v1/messages/count_tokens", "/v1/chat/completions", "/v1/messages"):
+            method = "POST"
+        auth = self.headers.get("Authorization", "")
+        plain = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        if endpoint == "/v1/messages" or endpoint == "/v1/messages/count_tokens":
+            alt = self.headers.get("x-api-key", "")
+            if plain and alt and plain != alt:
+                return self._relay_error(400, "authentication_error", "两处 API Key 不一致")
+            plain = plain or alt
+        for name in self.headers.keys():
+            if name.lower().startswith("x-forwarded-") and self.headers.get(name):
+                return self._relay_error(400, "invalid_request_error", "请勿在具有多入口的可信直连地址上自动信任转发身份")
+        if not plain:
+            return self._relay_error(401, "authentication_error", "缺少 API Key", {"WWW-Authenticate": 'Bearer realm="VLSH API"'})
+        if endpoint == "/v1/models" or model_endpoint:
+            key = ai_relay.resolve(plain)
+            if key is None:
+                return self._relay_error(401, "authentication_error", "API Key 无效或已撤销")
+            if endpoint == "/v1/models":
+                models = ai_relay.model_list()
+                if method == "GET":
+                    payload = {"object": "list", "data": [{"id": m["id"], "object": "model", "owned_by": m["provider"]} for m in models]}
+                    return self._json(payload)
+                info = next((m for m in models if m["id"] == segments[2]), None)
+                if not info or not ai.is_configured(info["provider"]):
+                    return self._relay_error(404, "not_found_error", "模型不存在或未配置")
+                return self._json({"id": info["id"], "type": "model", "display_name": info["id"], "provider": info["provider"]})
+            info = next((m for m in ai_relay.model_list() if m["id"] == segments[2]), None)
+            if not info or not ai.is_configured(info["provider"]):
+                return self._relay_error(404, "not_found_error", "模型不存在或未配置")
+            return True
+        try:
+            # 按 JSON 解析并核对 body 原始长度，不把客户端输入写进日志。
+            length = self.headers.get("Content-Length")
+            if length is not None and (not length.isdigit() or int(length) > ai_relay.MAX_BODY):
+                return self._relay_error(413, "request_too_large", "请求过大")
+            if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Encoding"):
+                return self._relay_error(415, "invalid_request_error", "请使用明文 JSON 请求")
+            raw = self.rfile.read(int(length or 0)) if length else self.rfile.read(ai_relay.MAX_BODY + 1)
+            if len(raw) > ai_relay.MAX_BODY:
+                return self._relay_error(413, "request_too_large", "请求过大")
+            body = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return self._relay_error(400, "invalid_request_error", "请求不是有效的 UTF-8 JSON")
+        protocol = "anthropic" if endpoint.startswith("/v1/messages") else "openai"
+        if not isinstance(body, dict):
+            return self._relay_error(400, "invalid_request_error", "请求必须是 JSON 对象")
+        endpoint_model = segments[2] if model_endpoint else None
+        key, req, error = ai_relay.prepare(plain, body, protocol, endpoint_model)
+        if key is None:
+            return self._relay_error(401, "authentication_error", "API Key 无效或已撤销")
+        if error:
+            # parse_chat reports invalid payload/key-capability errors before funds are reserved.
+            if "余额不足" in error:
+                return self._relay_error(402, "insufficient_credit", error)
+            if "暂未" in error or "未配置" in error:
+                return self._relay_error(503, "model_unavailable", error)
+            return self._relay_error(400, "invalid_request_error", error)
+        if endpoint == "/v1/messages/count_tokens":
+            ai_relay.release(req["uid"], req["reservation"])
+            return self._json({"input_tokens": ai_relay.estimated_tokens(req["messages"])})
+        stream = body.get("stream") is True
+        include_usage = isinstance(body.get("stream_options"), dict) and body["stream_options"].get("include_usage") is True
+        return self._relay_answer(req, protocol, endpoint_model, stream, include_usage)
+
+    def _relay_headers(self, code):
+        self._cache_set = False
+        self.send_response(code)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, x-api-key, anthropic-version, Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Cache-Control", "no-store")
+
+    def _relay_error(self, code, kind, message, extra=None):
+        try:
+            payload = {"error": {"message": message, "type": kind}}
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._relay_headers(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self._write_body(body)
+        except OSError:
+            self.close_connection = True
+        return True
+
+    def _relay_answer(self, req, protocol, endpoint_model, stream, include_usage=False):
+        """Proxy one selected provider without fallback to another account tier."""
+        cfg = ai.load_config()
+        provider = req["provider"]
+        public_id = (endpoint_model if protocol == "anthropic" else req["model"])
+        call_id = ("msg_" if protocol == "anthropic" else "chatcmpl-") + req["reservation"][3:]
+        key_field = "api_key" if provider == "glm" else "ds_api_key"
+        key = (cfg.get(key_field) or "").strip()
+        timeout = int(cfg.get("timeout" if provider == "glm" else "ds_timeout") or 60)
+        temperature = float(req["temperature"])
+        started = False
+        settled = False
+        try:
+            if not stream:
+                ok, text, meta = ai_relay.ask_once(cfg, req, key, timeout)
+                if not ok or not text:
+                    ai_relay.release(req["uid"], req["reservation"])
+                    settled = True
+                    self._relay_headers(502)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    body = json.dumps({"error": {"message": "上游模型调用失败或没有返回内容", "type": "upstream_error"}}, ensure_ascii=False).encode("utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self._write_body(body)
+                    return True
+                built = ai_relay.complete(req, text, meta=meta)
+                settled = True
+                if not built:
+                    return self._relay_error(502, "upstream_error", "上游模型调用失败或没有返回内容")
+                if protocol == "anthropic":
+                    return self._json({"id": call_id, "type": "message", "role": "assistant", "model": public_id,
+                        "content": [{"type": "text", "text": built["text"]}], "stop_reason": "end_turn",
+                        "stop_sequence": None, "usage": {"input_tokens": built["input_tokens"], "output_tokens": built["output_tokens"]}})
+                return self._json({"id": call_id, "object": "chat.completion", "created": int(time.time()), "model": public_id,
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": built["text"]}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": built["input_tokens"], "completion_tokens": built["output_tokens"], "total_tokens": built["input_tokens"] + built["output_tokens"]}})
+
+            self._relay_headers(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+            usage = {}
+            parts = []
+            failed = False
+            saw_done = False
+            anthropic = protocol == "anthropic"
+            def send(event, payload):
+                prefix = ("event: " + event + "\n") if anthropic else ""
+                return self._write_body((prefix + "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n").encode("utf-8"), flush=True)
+            def message_start():
+                if anthropic:
+                    return send("message_start", {"type": "message_start", "message": {"id": call_id, "type": "message", "role": "assistant", "model": public_id, "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}}})
+                return send("chunk", {"id": call_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": public_id, "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}]})
+            def text_chunk(piece):
+                if anthropic:
+                    return send("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": piece}})
+                return send("chunk", {"id": call_id, "object": "chat.completion.chunk", "model": public_id, "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}]})
+            def fail(message):
+                if anthropic:
+                    return send("error", {"type": "error", "error": {"type": "api_error", "message": message}})
+                return send("chunk", {"error": {"message": message, "type": "server_error"}})
+
+            started = message_start()
+            if not started:
+                return True
+            if anthropic:
+                started = send("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+            try:
+                # Keep an explicit single-provider call: API billing must not silently switch tiers.
+                stream_url = (cfg.get("base_url") if provider == "glm" else cfg.get("ds_base_url")) or ai.DEFAULT_CONFIG["base_url" if provider == "glm" else "ds_base_url"]
+                for kind, piece in ai._stream_openai(stream_url, req["model"], key, req["messages"], req["max_tokens"], temperature, timeout, reasoning_effort=("none" if provider == "deepseek" else None), usage_out=usage):
+                    if kind == "text" and started:
+                        parts.append(piece)
+                        started = text_chunk(piece)
+                    elif kind == "error":
+                        failed = True
+                        fail(piece)
+                        break
+                if not failed and not usage.get("finish_reason"):
+                    failed = True
+                    fail("上游模型流意外中断")
+                elif not failed and not parts and not usage.get("has_text"):
+                    failed = True
+                    fail("上游模型没有返回文本")
+            finally:
+                built = ai_relay.complete(req, "" if failed else "".join(parts), usage=usage)
+                settled = True
+            if not started or failed or not built:
+                return True
+            stop = ("max_tokens" if usage.get("finish_reason") == "length" else "end_turn") if anthropic else ("length" if usage.get("finish_reason") == "length" else "stop")
+            if anthropic:
+                send("content_block_stop", {"type": "content_block_stop", "index": 0})
+                send("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None},
+                    "usage": {"input_tokens": built["input_tokens"], "output_tokens": built["output_tokens"]}})
+                send("message_stop", {"type": "message_stop"})
+            else:
+                send("chunk", {"id": call_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": public_id, "choices": [{"index": 0, "delta": {}, "finish_reason": stop}]})
+                if include_usage:
+                    send("chunk", {"id": call_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": public_id, "choices": [], "usage": {"prompt_tokens": built["input_tokens"], "completion_tokens": built["output_tokens"], "total_tokens": built["input_tokens"] + built["output_tokens"]}})
+                self._write_body(b"data: [DONE]\n\n", flush=True)
+            return True
+        except OSError:
+            self.close_connection = True
+            return True
+        except Exception:
+            traceback.print_exc()
+            if started:
+                return True
+            return self._relay_error(500, "api_error", "内部错误")
+        finally:
+            if not settled:
+                ai_relay.release(req["uid"], req["reservation"])
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         try:
+            if self._relay_api("GET"):
+                return
             if path in ("/rss.xml", "/atom.xml", "/feed.rss", "/feed.atom"):
                 fmt = "atom" if path in ("/atom.xml", "/feed.atom") else "rss"
                 q = self._query()
@@ -5525,6 +5796,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         try:
+            if self._relay_api("POST"):
+                return
             if path.startswith("/api/"):
                 # 视频和附件都是裸二进制流，不能先按 JSON 解析。
                 # 踩过的坑：漏了 /api/upload/file 时，_body() 会先把请求体读掉一半，
@@ -5558,6 +5831,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.close_connection = True
 
     def do_OPTIONS(self):
+        if self._relay_api("OPTIONS"):
+            return
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")

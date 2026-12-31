@@ -463,6 +463,34 @@ AI 结果缓存命中情况。
 
 ---
 
+## 个人扩展 API（API Key）
+
+先登录网站在 AI Pro+ →「API 扩展」创建个人 Key。**只有创建时显示一次明文**；服务端仅保存摘要，可随时撤销。Key 用于 `Authorization: Bearer vls-…`（OpenAI）或 `x-api-key: vls-…`（Anthropic），不是站内会话令牌。
+
+| 站点接口 | 认证 | 说明 |
+|----------|------|------|
+| `GET /api/me/ai-api` | 站内登录 | 当前 API 余额、Key 列表（不含明文）和最近用量 |
+| `POST /api/me/ai-api/keys` | 站内登录 | `{name}` 生成 Key；明文仅此响应返回 |
+| `POST /api/me/ai-api/keys/revoke` | 站内登录 | `{id}` 撤销自己的 Key；已撤销 Key 立即拒绝新请求 |
+
+| 模型接口（文本生成，无工具调用） | 认证 | 说明 |
+|--------------------------------------|------|------|
+| `GET /v1/models` | API Key | 模型列表；OpenAI/Anthropic 客户端路径下的模型别名也支持 |
+| `POST /v1/chat/completions` | OpenAI Bearer | `model` 为 `glm-4.7-flash` 或 `deepseek-flash`，`messages`；支持 `stream` |
+| `POST /v1/messages` | Anthropic `x-api-key` | 对应模型 `claude-vlsh-glm` / `claude-vlsh-deepseek`；支持 `stream` |
+| `POST /v1/messages/count_tokens` | API Key | 粗略输入 token 估算；不发起模型调用 |
+
+示例（Base URL 为当前站点地址，Key 只放本机环境变量）：
+
+```bash
+curl -sS "$VLSH_BASE/v1/chat/completions" -H "Authorization: Bearer $VLSH_API_KEY" -H "Content-Type: application/json" -d '{"model":"glm-4.7-flash","messages":[{"role":"user","content":"解释二分查找"}],"max_tokens":128}'
+```
+
+- **余额独立**：现有赞助金额折算到个人 API 钱包，按**输入与输出同价**计费：GLM ¥0.02 / 百万 tokens，DeepSeek ¥0.12 / 百万 tokens。内部以微元记账，按整次请求四舍五入到微元；API 用量不计站内每日对话上限，也不会因向免费 GLM 降级而切换模型。上游失败或空回复回退本次预留，不产生模型扣费。
+- 请求先按输入估算与 `max_tokens` 预留费用；结算按上游 usage 的输入/输出 token 数记录（若上游没给 usage，将按可见文本估算，不视为免费），计入该次实际用量与流水。余额不足返回 402；额度冻结、单次请求同一预留不可重复结算。
+- 请求 JSON 最大 512 KiB，消息文本、单次输出、模型与协议白名单均有独立校验；不支持工具、图片输入、任意系统级操作或自定义上游 URL。OpenAI SSE 结束发 `[DONE]`，Anthropic SSE 发 `message_stop`；可在浏览器/客户端开启流式文本。
+- 计费与预留都在 SQLite 钱包中，在本机模拟上游做过回归；真实上游扣费与延迟以实际配置和调用时响应为准。不要将 API Key 写进文章、截图或提交到仓库。
+
 ## 每日一题
 
 ### `GET /api/daily`
